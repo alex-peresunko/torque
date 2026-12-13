@@ -2,7 +2,14 @@
 
 Build a vehicle from nodes, beams, springs, wheels and motors, then see how far it gets over
 endless, procedurally generated rough terrain. It is a 2D game with realistic rigid-body physics
-(pymunk) and primitive graphics (pygame-ce).
+(pymunk), drawn in a clean flat-vector style with pygame-ce.
+
+| Build mode | Run mode |
+| --- | --- |
+| ![Build mode](docs/screenshots/build.png) | ![Run mode](docs/screenshots/run.png) |
+
+The UI font is [Inter](https://github.com/rsms/inter), bundled under the SIL Open Font
+License (`src/torque/assets/fonts/OFL.txt`). All other art is drawn procedurally in code.
 
 ## Quick start
 
