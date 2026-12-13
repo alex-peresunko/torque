@@ -12,7 +12,7 @@ from functools import lru_cache
 
 import pygame
 
-from torque.domain.design import LinkKind, VehicleDesign, WheelKind
+from torque.domain.design import LinkKind, VehicleDesign, WheelKind, wheel_radius
 from torque.domain.parts import DEFAULT_CATALOG, Catalog
 from torque.game.render import prims
 from torque.game.render.backdrop import hash01
@@ -692,7 +692,7 @@ def draw_design(
     for wheel in design.wheels:
         n = design.node(wheel.node)
         motor = wheel.kind is WheelKind.MOTOR
-        radius = catalog.motor_wheel.radius if motor else catalog.wheel.radius
+        radius = wheel_radius(wheel, catalog)
         paint_wheel(
             surface,
             camera.world_to_screen(n.x, n.y),
@@ -716,18 +716,14 @@ def draw_design(
             else:
                 paint_spring(surface, pa, pb, zoom)
 
-    wheel_kinds = {w.node: w.kind for w in design.wheels}
-    for node_id, wheel_kind in wheel_kinds.items():
-        n = design.node(node_id)
-        radius = (
-            catalog.motor_wheel.radius if wheel_kind is WheelKind.MOTOR else catalog.wheel.radius
-        )
+    for wheel in design.wheels:
+        n = design.node(wheel.node)
         paint_hub(
             surface,
             camera.world_to_screen(n.x, n.y),
-            camera.scale(radius),
+            camera.scale(wheel_radius(wheel, catalog)),
             math.pi / 2,
-            driven=wheel_kind is WheelKind.MOTOR,
+            driven=wheel.kind is WheelKind.MOTOR,
         )
 
     for n in design.nodes:
@@ -738,7 +734,7 @@ def draw_design(
             paint_core(surface, center, r_px, 0.0)
         elif n.ballast:
             paint_ballast(surface, center, r_px, n.ballast)
-        elif n.id not in wheel_kinds:
+        elif design.wheel_on(n.id) is None:
             paint_node(surface, center, r_px)
         highlight: theme.Color | None = None
         if n.id in bad_nodes:

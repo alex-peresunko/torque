@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from torque.config import GameRules
-from torque.domain.design import LinkKind, VehicleDesign, WheelKind
+from torque.domain.design import VehicleDesign, WheelKind
 from torque.domain.parts import DEFAULT_CATALOG, Catalog
 
 
@@ -72,16 +72,12 @@ def validate(
             )
 
     motors = [w for w in design.wheels if w.kind is WheelKind.MOTOR]
-    unbraced = tuple(
-        w.node
-        for w in motors
-        if not any(lk.kind is LinkKind.BEAM for lk in design.links_of(w.node))
-    )
+    unbraced = tuple(w.node for w in motors if not design.rigid_links_of(w.node))
     if unbraced:
         issues.append(
             Issue(
                 IssueCode.MOTOR_WITHOUT_BEAM,
-                "A motor wheel needs a beam on its node to push against.",
+                "A motor wheel needs a beam (or wing/skid) on its node to push against.",
                 node_ids=unbraced,
             )
         )
@@ -100,15 +96,11 @@ def _check_link_lengths(design: VehicleDesign, catalog: Catalog) -> list[Issue]:
     short: list[int] = []
     long: list[int] = []
     for lk in design.links:
-        spec_min, spec_max = (
-            (catalog.beam.min_length, catalog.beam.max_length)
-            if lk.kind is LinkKind.BEAM
-            else (catalog.spring.min_length, catalog.spring.max_length)
-        )
+        spec = lk.kind.spec(catalog)
         length = design.link_length(lk)
-        if length < spec_min:
+        if length < spec.min_length:
             short.append(lk.id)
-        elif length > spec_max:
+        elif length > spec.max_length:
             long.append(lk.id)
     issues: list[Issue] = []
     if short:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Protocol
 
 
 class PartKind(StrEnum):
@@ -14,6 +15,36 @@ class PartKind(StrEnum):
     WHEEL = "wheel"
     MOTOR_WHEEL = "motor_wheel"
     BALLAST = "ballast"
+    ROPE = "rope"
+    PISTON = "piston"
+    WING = "wing"
+    SKID = "skid"
+    THRUSTER = "thruster"
+    HINGE = "hinge"
+
+
+class WheelSize(StrEnum):
+    SMALL = "small"
+    MEDIUM = "medium"
+    LARGE = "large"
+
+    @property
+    def label(self) -> str:
+        return self.value[0].upper()
+
+
+class LinkSpec(Protocol):
+    """What every kind of link (anything joining two nodes) has in common."""
+
+    @property
+    def min_length(self) -> float: ...
+
+    @property
+    def max_length(self) -> float: ...
+
+    def cost_for(self, length: float) -> float: ...
+
+    def mass_for(self, length: float) -> float: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +68,13 @@ class BeamSpec:
     min_length: float = 0.3
     max_length: float = 4.0
     thickness: float = 0.05
+    friction: float = 0.7
+
+    def cost_for(self, length: float) -> float:
+        return self.cost_per_m * length
+
+    def mass_for(self, length: float) -> float:
+        return self.mass_per_m * length
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,20 +88,154 @@ class SpringSpec:
     travel: float = 0.35
     """Allowed compression/extension as a fraction of the rest length."""
 
+    def cost_for(self, length: float) -> float:
+        return float(self.cost)
+
+    def mass_for(self, length: float) -> float:
+        return self.mass
+
+
+@dataclass(frozen=True, slots=True)
+class RopeSpec:
+    """A cable: holds two nodes at most its build length apart, goes slack when pushed."""
+
+    cost_per_m: float = 2.0
+    mass_per_m: float = 0.3
+    min_length: float = 0.3
+    max_length: float = 5.0
+
+    def cost_for(self, length: float) -> float:
+        return self.cost_per_m * length
+
+    def mass_for(self, length: float) -> float:
+        return self.mass_per_m * length
+
+
+@dataclass(frozen=True, slots=True)
+class PistonSpec:
+    """A linear actuator: toggles between its build length and ``1 + extension`` times it."""
+
+    cost: int = 60
+    mass: float = 4.0
+    min_length: float = 0.5
+    max_length: float = 3.0
+    extension: float = 0.5
+    """Extra length when extended, as a fraction of the build length."""
+    max_force: float = 6_000.0
+    """Force the piston can push or pull with; beyond it, it yields instead of breaking."""
+    speed: float = 1.2
+    """Extension speed in m/s."""
+
+    def cost_for(self, length: float) -> float:
+        return float(self.cost)
+
+    def mass_for(self, length: float) -> float:
+        return self.mass
+
+
+@dataclass(frozen=True, slots=True)
+class WingSpec:
+    """A rigid flat plate that feels air: force ``-k * L * (v.n) * |v|`` along its normal."""
+
+    cost_per_m: float = 15.0
+    mass_per_m: float = 1.0
+    min_length: float = 0.5
+    max_length: float = 3.0
+    thickness: float = 0.06
+    friction: float = 0.7
+    lift_k: float = 8.0
+    """Aerodynamic coefficient per metre of span in N·s²/m³
+    (half air density times drag coefficient)."""
+
+    def cost_for(self, length: float) -> float:
+        return self.cost_per_m * length
+
+    def mass_for(self, length: float) -> float:
+        return self.mass_per_m * length
+
+
+@dataclass(frozen=True, slots=True)
+class SkidSpec:
+    """A thick, slippery, tough rigid plate for scraping over obstacles."""
+
+    cost_per_m: float = 12.0
+    mass_per_m: float = 3.0
+    min_length: float = 0.3
+    max_length: float = 3.0
+    thickness: float = 0.09
+    friction: float = 0.15
+
+    def cost_for(self, length: float) -> float:
+        return self.cost_per_m * length
+
+    def mass_for(self, length: float) -> float:
+        return self.mass_per_m * length
+
+
+@dataclass(frozen=True, slots=True)
+class ThrusterSpec:
+    """A rocket on a rigid link, pushing along it while the thrust key is held."""
+
+    cost: int = 120
+    mass: float = 3.0
+    force: float = 1_600.0
+    power_w: float = 30_000.0
+    """Battery drain while firing."""
+
+
+@dataclass(frozen=True, slots=True)
+class HingeSpec:
+    """A motor between two rigid links at a shared node; swings by ``swing_deg`` on toggle."""
+
+    cost: int = 70
+    mass: float = 2.0
+    max_torque: float = 1_200.0
+    swing_deg: float = 90.0
+    rate: float = 3.0
+    """Top swing speed in rad/s."""
+
+
+@dataclass(frozen=True, slots=True)
+class WheelSizeSpec:
+    radius: float
+    cost_scale: float
+    mass_scale: float
+
+
+@dataclass(frozen=True, slots=True)
+class WheelSizes:
+    """Radius and cost/mass multipliers per wheel size. Motor torque and top spin rate don't
+    change with size, so a big driven wheel is faster but pushes less hard."""
+
+    small: WheelSizeSpec = WheelSizeSpec(0.30, 0.6, 0.55)
+    medium: WheelSizeSpec = WheelSizeSpec(0.45, 1.0, 1.0)
+    large: WheelSizeSpec = WheelSizeSpec(0.70, 1.6, 1.9)
+
+    def __getitem__(self, size: WheelSize) -> WheelSizeSpec:
+        match size:
+            case WheelSize.SMALL:
+                return self.small
+            case WheelSize.MEDIUM:
+                return self.medium
+            case WheelSize.LARGE:
+                return self.large
+
 
 @dataclass(frozen=True, slots=True)
 class WheelSpec:
+    """Prices and masses are for a medium wheel; see :class:`WheelSizes`."""
+
     cost: int = 30
     mass: float = 3.0
-    radius: float = 0.45
     friction: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
 class MotorWheelSpec:
+    """Prices and masses are for a medium wheel; see :class:`WheelSizes`."""
+
     cost: int = 80
     mass: float = 5.0
-    radius: float = 0.45
     friction: float = 1.0
     max_torque: float = 450.0
     max_rate: float = 14.0
@@ -98,6 +270,10 @@ class JointStrength:
     """Total load through a spring (spring force plus its travel limiter)."""
     axle_n: float = 15_000.0
     """Pivot between a wheel and its node; when it breaks the wheel comes off."""
+    rope_n: float = 4_000.0
+    """Tension a rope takes before it snaps."""
+    skid_n: float = 9_000.0
+    """Pin joints at either end of a skid plate (built to take knocks)."""
     response_s: float = 1.0 / 60.0
     """Time constant of the force smoothing (0 disables it)."""
 
@@ -113,6 +289,14 @@ class JointStrength:
     def axle(self) -> float:
         return self.axle_n * self.scale
 
+    @property
+    def rope(self) -> float:
+        return self.rope_n * self.scale
+
+    @property
+    def skid(self) -> float:
+        return self.skid_n * self.scale
+
 
 @dataclass(frozen=True, slots=True)
 class Catalog:
@@ -123,6 +307,13 @@ class Catalog:
     wheel: WheelSpec = field(default_factory=WheelSpec)
     motor_wheel: MotorWheelSpec = field(default_factory=MotorWheelSpec)
     ballast: BallastSpec = field(default_factory=BallastSpec)
+    wheel_sizes: WheelSizes = field(default_factory=WheelSizes)
+    rope: RopeSpec = field(default_factory=RopeSpec)
+    piston: PistonSpec = field(default_factory=PistonSpec)
+    wing: WingSpec = field(default_factory=WingSpec)
+    skid: SkidSpec = field(default_factory=SkidSpec)
+    thruster: ThrusterSpec = field(default_factory=ThrusterSpec)
+    hinge: HingeSpec = field(default_factory=HingeSpec)
     joints: JointStrength = field(default_factory=JointStrength)
 
 

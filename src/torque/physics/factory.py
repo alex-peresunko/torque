@@ -4,7 +4,16 @@ from __future__ import annotations
 
 import pymunk
 
-from torque.domain.design import Link, LinkKind, Node, VehicleDesign, Wheel, WheelKind
+from torque.domain.design import (
+    Link,
+    LinkKind,
+    Node,
+    VehicleDesign,
+    Wheel,
+    WheelKind,
+    wheel_mass,
+    wheel_radius,
+)
 from torque.domain.parts import DEFAULT_CATALOG, Catalog
 from torque.physics.vehicle import LinkPart, NodePart, Vehicle, WheelPart
 from torque.physics.world import VEHICLE_GROUP, CollisionType
@@ -26,12 +35,7 @@ class VehicleFactory:
         """Lowest y of any part in design space (wheels included)."""
         lows = [n.y - self.node_radius(n.is_core, n.ballast) for n in design.nodes]
         for w in design.wheels:
-            radius = (
-                self.catalog.motor_wheel.radius
-                if w.kind is WheelKind.MOTOR
-                else self.catalog.wheel.radius
-            )
-            lows.append(design.node(w.node).y - radius)
+            lows.append(design.node(w.node).y - wheel_radius(w, self.catalog))
         return min(lows, default=0.0)
 
     def build(
@@ -183,8 +187,8 @@ class VehicleFactory:
     ) -> WheelPart:
         cat = self.catalog
         motorised = wheel.kind is WheelKind.MOTOR
-        mass = cat.motor_wheel.mass if motorised else cat.wheel.mass
-        radius = cat.motor_wheel.radius if motorised else cat.wheel.radius
+        mass = wheel_mass(wheel, cat)
+        radius = wheel_radius(wheel, cat)
         friction = cat.motor_wheel.friction if motorised else cat.wheel.friction
         body = pymunk.Body(mass, pymunk.moment_for_circle(mass, 0, radius))
         body.position = node_body.position

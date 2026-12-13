@@ -1,7 +1,8 @@
-"""Serialisable vehicle design: nodes connected by links (beams/springs), with wheels on nodes.
+"""Serialisable vehicle design: nodes joined by links, with wheels, thrusters and hinges.
 
 A design is pure data plus small editing helpers. It is always referentially
-consistent: links and wheels only reference existing nodes. Gameplay rules
+consistent: links and wheels only reference existing nodes, thrusters sit on rigid links
+and hinges join two rigid links at a node they share. Gameplay rules
 (budget, connectivity, ...) are checked separately in :mod:`torque.domain.validation`.
 """
 
@@ -13,7 +14,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from torque.domain.parts import DEFAULT_CATALOG, Catalog
+from torque.domain.parts import DEFAULT_CATALOG, Catalog, LinkSpec, WheelSize
 
 SCHEMA_VERSION = 1
 
@@ -21,6 +22,33 @@ SCHEMA_VERSION = 1
 class LinkKind(StrEnum):
     BEAM = "beam"
     SPRING = "spring"
+    ROPE = "rope"
+    PISTON = "piston"
+    WING = "wing"
+    SKID = "skid"
+
+    @property
+    def is_rigid(self) -> bool:
+        """Rigid links are bodies of their own: they can carry thrusters, hinges and motors."""
+        return self in _RIGID
+
+    def spec(self, catalog: Catalog = DEFAULT_CATALOG) -> LinkSpec:
+        match self:
+            case LinkKind.BEAM:
+                return catalog.beam
+            case LinkKind.SPRING:
+                return catalog.spring
+            case LinkKind.ROPE:
+                return catalog.rope
+            case LinkKind.PISTON:
+                return catalog.piston
+            case LinkKind.WING:
+                return catalog.wing
+            case LinkKind.SKID:
+                return catalog.skid
+
+
+_RIGID = frozenset({LinkKind.BEAM, LinkKind.WING, LinkKind.SKID})
 
 
 class WheelKind(StrEnum):
@@ -62,6 +90,21 @@ class Link(_Part):
 class Wheel(_Part):
     node: int
     kind: WheelKind
+    size: WheelSize = WheelSize.MEDIUM
+
+
+class Thruster(_Part):
+    link: int
+    toward: int
+    """Node the thruster pushes toward: one of the link's two ends."""
+
+
+class Hinge(_Part):
+    node: int
+    link_a: int
+    link_b: int
+    swing_deg: float = 90.0
+    """Angle the hinge drives ``link_b`` to, relative to ``link_a``, when toggled on."""
 
 
 class VehicleDesign(_Model):
@@ -70,6 +113,8 @@ class VehicleDesign(_Model):
     nodes: list[Node] = Field(default_factory=list)
     links: list[Link] = Field(default_factory=list)
     wheels: list[Wheel] = Field(default_factory=list)
+    thrusters: list[Thruster] = Field(default_factory=list)
+    hinges: list[Hinge] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_references(self) -> Self:
@@ -88,6 +133,19 @@ class VehicleDesign(_Model):
         for wheel in self.wheels:
             if wheel.node not in known:
                 raise ValueError(f"wheel {wheel.id} references a missing node")
+        links = {lk.id: lk for lk in self.links}
+        for t in self.thrusters:
+            lk = links.get(t.link)
+            if lk is None or not lk.kind.is_rigid:
+                raise ValueError(f"thruster {t.id} must sit on a rigid link")
+            if t.toward not in (lk.a, lk.b):
+                raise ValueError(f"thruster {t.id} must point at an end of its link")
+        for h in self.hinges:
+            ends = [links.get(h.link_a), links.get(h.link_b)]
+            if h.link_a == h.link_b or not all(
+                lk is not None and lk.kind.is_rigid and h.node in (lk.a, lk.b) for lk in ends
+            ):
+                raise ValueError(f"hinge {h.id} must join two rigid links at its node")
         return self
 
     # ---- queries -------------------------------------------------------------------------
@@ -105,8 +163,23 @@ class VehicleDesign(_Model):
     def links_of(self, node_id: int) -> list[Link]:
         return [lk for lk in self.links if node_id in (lk.a, lk.b)]
 
+    def link(self, link_id: int) -> Link:
+        for lk in self.links:
+            if lk.id == link_id:
+                return lk
+        raise DesignError(f"no link {link_id}")
+
     def wheel_on(self, node_id: int) -> Wheel | None:
         return next((w for w in self.wheels if w.node == node_id), None)
+
+    def thruster_on(self, link_id: int) -> Thruster | None:
+        return next((t for t in self.thrusters if t.link == link_id), None)
+
+    def hinge_at(self, node_id: int) -> Hinge | None:
+        return next((h for h in self.hinges if h.node == node_id), None)
+
+    def rigid_links_of(self, node_id: int) -> list[Link]:
+        return [lk for lk in self.links_of(node_id) if lk.kind.is_rigid]
 
     def core(self) -> Node | None:
         return next((n for n in self.nodes if n.is_core), None)
@@ -127,12 +200,12 @@ class VehicleDesign(_Model):
             total += catalog.core.cost if n.is_core else catalog.node.cost
             total += n.ballast * catalog.ballast.cost_per_unit
         for lk in self.links:
-            if lk.kind is LinkKind.BEAM:
-                total += catalog.beam.cost_per_m * self.link_length(lk)
-            else:
-                total += catalog.spring.cost
+            total += lk.kind.spec(catalog).cost_for(self.link_length(lk))
         for w in self.wheels:
-            total += catalog.motor_wheel.cost if w.kind is WheelKind.MOTOR else catalog.wheel.cost
+            base = catalog.motor_wheel.cost if w.kind is WheelKind.MOTOR else catalog.wheel.cost
+            total += base * catalog.wheel_sizes[w.size].cost_scale
+        total += len(self.thrusters) * catalog.thruster.cost
+        total += len(self.hinges) * catalog.hinge.cost
         return math.ceil(total)
 
     def mass(self, catalog: Catalog = DEFAULT_CATALOG) -> float:
@@ -141,18 +214,23 @@ class VehicleDesign(_Model):
             total += catalog.core.mass if n.is_core else catalog.node.mass
             total += n.ballast * catalog.ballast.mass_per_unit
         for lk in self.links:
-            if lk.kind is LinkKind.BEAM:
-                total += catalog.beam.mass_per_m * self.link_length(lk)
-            else:
-                total += catalog.spring.mass
+            total += lk.kind.spec(catalog).mass_for(self.link_length(lk))
         for w in self.wheels:
-            total += catalog.motor_wheel.mass if w.kind is WheelKind.MOTOR else catalog.wheel.mass
+            total += wheel_mass(w, catalog)
+        total += len(self.thrusters) * catalog.thruster.mass
+        total += len(self.hinges) * catalog.hinge.mass
         return total
 
     # ---- editing -------------------------------------------------------------------------
 
     def _next_id(self) -> int:
-        parts: list[_Part] = [*self.nodes, *self.links, *self.wheels]
+        parts: list[_Part] = [
+            *self.nodes,
+            *self.links,
+            *self.wheels,
+            *self.thrusters,
+            *self.hinges,
+        ]
         ids = [p.id for p in parts]
         return max(ids, default=0) + 1
 
@@ -186,15 +264,63 @@ class VehicleDesign(_Model):
         self.links.append(link)
         return link
 
-    def attach_wheel(self, node_id: int, kind: WheelKind) -> Wheel:
+    def attach_wheel(
+        self, node_id: int, kind: WheelKind, size: WheelSize = WheelSize.MEDIUM
+    ) -> Wheel:
         node = self.node(node_id)
         if node.is_core:
             raise DesignError("wheels cannot be attached to the core")
         if (existing := self.wheel_on(node_id)) is not None:
             self.wheels.remove(existing)
-        wheel = Wheel(id=self._next_id(), node=node_id, kind=kind)
+        wheel = Wheel(id=self._next_id(), node=node_id, kind=kind, size=size)
         self.wheels.append(wheel)
         return wheel
+
+    def cycle_wheel_size(self, wheel_id: int) -> Wheel:
+        """Step a wheel through small → medium → large → small."""
+        wheel = next((w for w in self.wheels if w.id == wheel_id), None)
+        if wheel is None:
+            raise DesignError(f"no wheel {wheel_id}")
+        sizes = list(WheelSize)
+        wheel.size = sizes[(sizes.index(wheel.size) + 1) % len(sizes)]
+        return wheel
+
+    def add_thruster(self, link_id: int, toward: int) -> Thruster:
+        """Mount a thruster on a rigid link, pushing toward one of its ends (replaces any)."""
+        lk = self.link(link_id)
+        if not lk.kind.is_rigid:
+            raise DesignError("thrusters need a rigid link (beam, wing or skid)")
+        if toward not in (lk.a, lk.b):
+            raise DesignError("a thruster must point at an end of its link")
+        if (existing := self.thruster_on(link_id)) is not None:
+            self.thrusters.remove(existing)
+        thruster = Thruster(id=self._next_id(), link=link_id, toward=toward)
+        self.thrusters.append(thruster)
+        return thruster
+
+    def add_hinge(self, node_id: int, link_a: int, link_b: int) -> Hinge:
+        """Put a motor hinge between two rigid links at a node they share (replaces any)."""
+        self.node(node_id)
+        if link_a == link_b:
+            raise DesignError("a hinge joins two different links")
+        for lk in (self.link(link_a), self.link(link_b)):
+            if not lk.kind.is_rigid:
+                raise DesignError("hinges need rigid links (beam, wing or skid)")
+            if node_id not in (lk.a, lk.b):
+                raise DesignError("both links must meet at the hinge node")
+        if (existing := self.hinge_at(node_id)) is not None:
+            self.hinges.remove(existing)
+        hinge = Hinge(id=self._next_id(), node=node_id, link_a=link_a, link_b=link_b)
+        self.hinges.append(hinge)
+        return hinge
+
+    def flip_hinge(self, hinge_id: int) -> Hinge:
+        """Reverse the direction a hinge swings in."""
+        hinge = next((h for h in self.hinges if h.id == hinge_id), None)
+        if hinge is None:
+            raise DesignError(f"no hinge {hinge_id}")
+        hinge.swing_deg = -hinge.swing_deg
+        return hinge
 
     def change_ballast(self, node_id: int, delta: int, catalog: Catalog = DEFAULT_CATALOG) -> None:
         n = self.node(node_id)
@@ -203,12 +329,36 @@ class VehicleDesign(_Model):
     def remove_node(self, node_id: int) -> None:
         """Remove a node and everything attached to it."""
         node = self.node(node_id)
+        for lk in self.links_of(node_id):
+            self._drop_link_attachments(lk.id)
+        self.hinges = [h for h in self.hinges if h.node != node_id]
         self.links = [lk for lk in self.links if node_id not in (lk.a, lk.b)]
         self.wheels = [w for w in self.wheels if w.node != node_id]
         self.nodes.remove(node)
 
     def remove_link(self, link_id: int) -> None:
+        """Remove a link and the thruster or hinges mounted on it."""
+        self._drop_link_attachments(link_id)
         self.links = [lk for lk in self.links if lk.id != link_id]
 
     def remove_wheel(self, wheel_id: int) -> None:
         self.wheels = [w for w in self.wheels if w.id != wheel_id]
+
+    def remove_thruster(self, thruster_id: int) -> None:
+        self.thrusters = [t for t in self.thrusters if t.id != thruster_id]
+
+    def remove_hinge(self, hinge_id: int) -> None:
+        self.hinges = [h for h in self.hinges if h.id != hinge_id]
+
+    def _drop_link_attachments(self, link_id: int) -> None:
+        self.thrusters = [t for t in self.thrusters if t.link != link_id]
+        self.hinges = [h for h in self.hinges if link_id not in (h.link_a, h.link_b)]
+
+
+def wheel_radius(wheel: Wheel, catalog: Catalog = DEFAULT_CATALOG) -> float:
+    return catalog.wheel_sizes[wheel.size].radius
+
+
+def wheel_mass(wheel: Wheel, catalog: Catalog = DEFAULT_CATALOG) -> float:
+    base = catalog.motor_wheel.mass if wheel.kind is WheelKind.MOTOR else catalog.wheel.mass
+    return base * catalog.wheel_sizes[wheel.size].mass_scale
