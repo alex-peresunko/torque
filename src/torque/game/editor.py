@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from torque.config import GameRules
-from torque.domain.design import DesignError, LinkKind, Node, VehicleDesign, WheelKind
-from torque.domain.parts import DEFAULT_CATALOG, Catalog
+from torque.domain.design import DesignError, Link, LinkKind, Node, VehicleDesign, WheelKind
+from torque.domain.parts import DEFAULT_CATALOG, Catalog, WheelSize
 from torque.domain.validation import Issue, validate
 
 LEFT, RIGHT = 1, 3
@@ -20,46 +20,143 @@ _UNDO_LIMIT = 200
 
 
 class Tool(StrEnum):
+    """Build tools, in toolbar order."""
+
     BEAM = "beam"
     SPRING = "spring"
+    ROPE = "rope"
+    PISTON = "piston"
+    WING = "wing"
+    SKID = "skid"
     NODE = "node"
+    CORE = "core"
+    BALLAST = "ballast"
     WHEEL = "wheel"
     MOTOR = "motor_wheel"
-    BALLAST = "ballast"
-    CORE = "core"
+    THRUSTER = "thruster"
+    HINGE = "hinge"
     MOVE = "move"
     DELETE = "delete"
 
     @property
     def label(self) -> str:
-        return _LABELS[self]
+        return _INFO[self][0]
+
+    @property
+    def short_label(self) -> str:
+        return _INFO[self][1]
+
+    @property
+    def key(self) -> str:
+        """Keyboard shortcut, as printed on the key."""
+        return _INFO[self][2]
 
     @property
     def hint(self) -> str:
-        return _HINTS[self]
+        return _INFO[self][3]
+
+    @property
+    def link_kind(self) -> LinkKind | None:
+        """The kind of link this tool draws, if it is a link tool."""
+        return _LINK_TOOLS.get(self)
+
+    @classmethod
+    def for_key(cls, key: str) -> Tool | None:
+        key = key.upper()
+        return next((t for t in cls if t.key == key), None)
 
 
-_LABELS = {
-    Tool.BEAM: "Beam",
-    Tool.SPRING: "Spring",
-    Tool.NODE: "Node",
-    Tool.WHEEL: "Wheel",
-    Tool.MOTOR: "Motor wheel",
-    Tool.BALLAST: "Ballast",
-    Tool.CORE: "Core",
-    Tool.MOVE: "Move",
-    Tool.DELETE: "Delete",
+_LINK_TOOLS = {
+    Tool.BEAM: LinkKind.BEAM,
+    Tool.SPRING: LinkKind.SPRING,
+    Tool.ROPE: LinkKind.ROPE,
+    Tool.PISTON: LinkKind.PISTON,
+    Tool.WING: LinkKind.WING,
+    Tool.SKID: LinkKind.SKID,
 }
-_HINTS = {
-    Tool.BEAM: "Drag from a node to a node (or empty space) to add a rigid beam.",
-    Tool.SPRING: "Drag between nodes to add a spring / shock absorber.",
-    Tool.NODE: "Click to place a node.",
-    Tool.WHEEL: "Click a node to put a free-spinning wheel on it.",
-    Tool.MOTOR: "Click a node to put a motor wheel on it. It needs a beam on that node.",
-    Tool.BALLAST: "Left-click a node to add 10 kg, right-click to remove.",
-    Tool.CORE: "Click a node (or empty space) to place the driver core.",
-    Tool.MOVE: "Drag a node to move it.",
-    Tool.DELETE: "Click a part to delete it.",
+
+_INFO: dict[Tool, tuple[str, str, str, str]] = {
+    Tool.BEAM: (
+        "Beam",
+        "Beam",
+        "1",
+        "Drag from a node to a node (or empty space) to add a rigid beam.",
+    ),
+    Tool.SPRING: (
+        "Spring",
+        "Spring",
+        "2",
+        "Drag between nodes to add a spring / shock absorber.",
+    ),
+    Tool.ROPE: (
+        "Rope",
+        "Rope",
+        "L",
+        "Drag between nodes to add a rope: it holds them at most this far apart "
+        "and goes slack when pushed.",
+    ),
+    Tool.PISTON: (
+        "Piston",
+        "Piston",
+        "P",
+        "Drag between nodes to add a piston. In a run, W extends every piston "
+        "by half its length and back.",
+    ),
+    Tool.WING: (
+        "Wing",
+        "Wing",
+        "W",
+        "Drag between nodes to add a wing: a rigid plate that catches the air. Tilt it to glide.",
+    ),
+    Tool.SKID: (
+        "Skid plate",
+        "Skid",
+        "K",
+        "Drag between nodes to add a skid: a tough, slippery plate that slides over rocks.",
+    ),
+    Tool.NODE: ("Node", "Node", "3", "Click to place a node."),
+    Tool.CORE: (
+        "Core",
+        "Core",
+        "7",
+        "Click a node (or empty space) to place the driver core.",
+    ),
+    Tool.BALLAST: (
+        "Ballast",
+        "Ballast",
+        "6",
+        "Left-click a node to add 10 kg, right-click to remove.",
+    ),
+    Tool.WHEEL: (
+        "Wheel",
+        "Wheel",
+        "4",
+        "Click a node to put a free-spinning wheel on it. Click the wheel again "
+        "to change its size (S / M / L).",
+    ),
+    Tool.MOTOR: (
+        "Motor wheel",
+        "Motor",
+        "5",
+        "Click a node to put a motor wheel on it (it needs a beam there). Click "
+        "again to change its size: big wheels are faster, small ones push harder.",
+    ),
+    Tool.THRUSTER: (
+        "Thruster",
+        "Rocket",
+        "T",
+        "Click a beam, wing or skid near the end it should push toward. Click it "
+        "again to flip. Hold Space in a run to fire.",
+    ),
+    Tool.HINGE: (
+        "Motor hinge",
+        "Hinge",
+        "H",
+        "Click a node where two beams meet, nearer the arm that should swing. "
+        "Click again to flip. W swings it 90° in a run.",
+    ),
+    Tool.MOVE: ("Move", "Move", "8", "Drag a node to move it."),
+    Tool.DELETE: ("Delete", "Delete", "9", "Click a part to delete it."),
 }
 
 
@@ -117,7 +214,7 @@ class BuildEditor:
         start = self.design.node(self._drag_from)
         end = self.cursor
         length = math.hypot(end[0] - start.x, end[1] - start.y)
-        spec = self.catalog.beam if self.tool is Tool.BEAM else self.catalog.spring
+        spec = (self.tool.link_kind or LinkKind.BEAM).spec(self.catalog)
         valid = spec.min_length <= length <= spec.max_length
         return LinkPreview((start.x, start.y), end, length, valid)
 
@@ -169,7 +266,7 @@ class BuildEditor:
                 else:
                     self._delete_at(x, y, pick_radius)
             elif button == LEFT:
-                self._primary_down(node, x, y)
+                self._primary_down(node, x, y, pick_radius)
         except DesignError as exc:
             self.message = str(exc)
         if self._drag_from is None and self._moving is None:
@@ -193,9 +290,9 @@ class BuildEditor:
 
     # ---- internals -----------------------------------------------------------------------
 
-    def _primary_down(self, node: Node | None, x: float, y: float) -> None:
+    def _primary_down(self, node: Node | None, x: float, y: float, pick_radius: float) -> None:
         tool = self.tool
-        if tool in (Tool.BEAM, Tool.SPRING):
+        if tool.link_kind is not None:
             start = node if node is not None else self._add_node(x, y)
             self._drag_from = start.id
         elif tool is Tool.NODE:
@@ -205,8 +302,14 @@ class BuildEditor:
             if node is None:
                 self.message = "Click on a node to attach a wheel."
                 return
-            kind = WheelKind.MOTOR if tool is Tool.MOTOR else WheelKind.FREE
-            self.design.attach_wheel(node.id, kind)
+            self._place_wheel(node, WheelKind.MOTOR if tool is Tool.MOTOR else WheelKind.FREE)
+        elif tool is Tool.THRUSTER:
+            self._place_thruster(x, y, pick_radius)
+        elif tool is Tool.HINGE:
+            if node is None:
+                self.message = "Click on a node where two beams meet."
+                return
+            self._place_hinge(node, x, y)
         elif tool is Tool.BALLAST:
             if node is not None:
                 self.design.change_ballast(node.id, +1, self.catalog)
@@ -232,11 +335,68 @@ class BuildEditor:
             target = self._add_node(sx, sy, snap=False)
         if target.id == start.id:
             return
-        kind = LinkKind.BEAM if self.tool is Tool.BEAM else LinkKind.SPRING
+        kind = self.tool.link_kind or LinkKind.BEAM
         try:
             self.design.connect(start.id, target.id, kind)
         except DesignError as exc:
             self.message = str(exc)
+
+    def _place_wheel(self, node: Node, kind: WheelKind) -> None:
+        existing = self.design.wheel_on(node.id)
+        if existing is not None and existing.kind is kind:
+            size = self.design.cycle_wheel_size(existing.id).size
+            self.message = f"{size.value.capitalize()} wheel."
+            return
+        size = existing.size if existing is not None else WheelSize.MEDIUM
+        self.design.attach_wheel(node.id, kind, size)
+
+    def _place_thruster(self, x: float, y: float, pick_radius: float) -> None:
+        link = self._link_at(x, y, pick_radius, rigid_only=True)
+        if link is None:
+            self.message = "Click on a beam, wing or skid to mount a thruster."
+            return
+        existing = self.design.thruster_on(link.id)
+        if existing is not None:
+            self.design.add_thruster(link.id, link.other(existing.toward))
+            return
+        a, b = self.design.node(link.a), self.design.node(link.b)
+        nearer_a = math.hypot(x - a.x, y - a.y) <= math.hypot(x - b.x, y - b.y)
+        self.design.add_thruster(link.id, link.a if nearer_a else link.b)
+
+    def _place_hinge(self, node: Node, x: float, y: float) -> None:
+        existing = self.design.hinge_at(node.id)
+        if existing is not None:
+            self.design.flip_hinge(existing.id)
+            self.message = "Hinge direction flipped."
+            return
+        rigid = self.design.rigid_links_of(node.id)
+        if len(rigid) < 2:
+            self.message = "A hinge needs two beams (or wings/skids) meeting at the node."
+            return
+
+        def pointing(lk: Link) -> float:
+            """How well the link's direction from the node matches the click offset."""
+            other = self.design.node(lk.other(node.id))
+            ux, uy = other.x - node.x, other.y - node.y
+            norm = math.hypot(ux, uy) or 1.0
+            return ((x - node.x) * ux + (y - node.y) * uy) / norm
+
+        arm = max(rigid, key=pointing)
+        base = next(lk for lk in rigid if lk.id != arm.id)
+        self.design.add_hinge(node.id, base.id, arm.id)
+
+    def _link_at(
+        self, x: float, y: float, pick_radius: float, *, rigid_only: bool = False
+    ) -> Link | None:
+        best, best_d = None, pick_radius
+        for link in self.design.links:
+            if rigid_only and not link.kind.is_rigid:
+                continue
+            a, b = self.design.node(link.a), self.design.node(link.b)
+            d = _distance_to_segment((x, y), (a.x, a.y), (b.x, b.y))
+            if d <= best_d:
+                best, best_d = link, d
+        return best
 
     def _add_node(self, x: float, y: float, *, snap: bool = True) -> Node:
         if snap:
@@ -245,22 +405,26 @@ class BuildEditor:
         return existing if existing is not None else self.design.add_node(x, y)
 
     def _delete_at(self, x: float, y: float, pick_radius: float) -> None:
+        """Delete the outermost part under the cursor: attachments before what they sit on."""
         node = self.design.node_at(x, y, pick_radius)
         if node is not None:
             wheel = self.design.wheel_on(node.id)
+            hinge = self.design.hinge_at(node.id)
             if wheel is not None:
                 self.design.remove_wheel(wheel.id)
+            elif hinge is not None:
+                self.design.remove_hinge(hinge.id)
             else:
                 self.design.remove_node(node.id)
             return
-        best, best_d = None, pick_radius
-        for link in self.design.links:
-            a, b = self.design.node(link.a), self.design.node(link.b)
-            d = _distance_to_segment((x, y), (a.x, a.y), (b.x, b.y))
-            if d <= best_d:
-                best, best_d = link, d
-        if best is not None:
-            self.design.remove_link(best.id)
+        link = self._link_at(x, y, pick_radius)
+        if link is None:
+            return
+        thruster = self.design.thruster_on(link.id)
+        if thruster is not None:
+            self.design.remove_thruster(thruster.id)
+        else:
+            self.design.remove_link(link.id)
 
     def _finish_edit(self) -> None:
         if self._pending is not None and self._pending != self.design.model_dump_json():

@@ -36,17 +36,9 @@ from torque.game.ui.widgets import (
 
 TOOLBAR_W = 210
 PANEL_W = 300
-_TOOL_KEYS = [
-    pygame.K_1,
-    pygame.K_2,
-    pygame.K_3,
-    pygame.K_4,
-    pygame.K_5,
-    pygame.K_6,
-    pygame.K_7,
-    pygame.K_8,
-    pygame.K_9,
-]
+_TILE_COLUMNS = 3
+_TILE_H = 50
+_TILE_GAP = 6
 _PICK_PX = 14
 _TOOLS_Y = 82
 _BUILTIN_PREFIX = "[starter] "
@@ -85,20 +77,28 @@ class BuildScene(Scene):
 
     def _layout_buttons(self) -> None:
         x, w = 12, TOOLBAR_W - 24
-        y = _TOOLS_Y
+        tile_w = (w - (_TILE_COLUMNS - 1) * _TILE_GAP) // _TILE_COLUMNS
         for i, tool in enumerate(Tool):
+            row, col = divmod(i, _TILE_COLUMNS)
             button = Button(
-                pygame.Rect(x, y, w, 34),
-                tool.label,
+                pygame.Rect(
+                    x + col * (tile_w + _TILE_GAP),
+                    _TOOLS_Y + row * (_TILE_H + _TILE_GAP),
+                    tile_w,
+                    _TILE_H,
+                ),
+                tool.short_label,
                 self._tool_setter(tool),
-                hotkey_hint=str(i + 1),
+                hotkey_hint=tool.key,
                 icon=self._icon_painter(tool),
+                tile=True,
             )
             self.tool_buttons[tool] = button
             self.buttons.append(button)
-            y += 38
-        self._file_label_y = y + 8
-        y += 26
+        rows = -(-len(Tool) // _TILE_COLUMNS)
+        y = _TOOLS_Y + rows * (_TILE_H + _TILE_GAP) - _TILE_GAP
+        self._file_label_y = y + 14
+        y += 32
         actions: list[tuple[str, str, Callable[[], None]]] = [
             ("New", "^N", self._new),
             ("Load", "^O", self._open_load),
@@ -240,8 +240,9 @@ class BuildScene(Scene):
             if key in ctrl_actions:
                 ctrl_actions[key]()
             return
-        if key in _TOOL_KEYS:
-            self.editor.tool = list(Tool)[_TOOL_KEYS.index(key)]
+        tool = Tool.for_key(pygame.key.name(key))
+        if tool is not None:
+            self.editor.tool = tool
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
             self._run()
         elif key == pygame.K_g:

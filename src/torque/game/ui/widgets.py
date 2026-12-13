@@ -186,6 +186,8 @@ class Button:
     primary: bool = False
     disabled: bool = False
     centered: bool = False
+    tile: bool = False
+    """Draw as a square-ish tile: icon on top, label underneath, hotkey in the corner."""
 
     def handle_event(self, event: pygame.event.Event) -> bool:
         if (
@@ -227,6 +229,9 @@ class Button:
             prims.rounded_rect(surface, self.rect, (*theme.BUTTON_HOVER, 255), radius)
         else:
             prims.rounded_rect(surface, self.rect, (*theme.BUTTON, 255), radius)
+        if self.tile:
+            self._draw_tile(surface, fonts)
+            return
         x = self.rect.x + 10
         if self.icon is not None:
             box = pygame.Rect(0, 0, 24, 24)
@@ -247,6 +252,31 @@ class Button:
                 self.hotkey_hint,
                 (self.rect.right - width - 8, self.rect.centery - 10),
                 color=theme.ACCENT_DARK if self.active else theme.KEYCAP,
+            )
+
+    def _draw_tile(self, surface: pygame.Surface, fonts: theme.Fonts) -> None:
+        r = self.rect
+        if self.icon is not None:
+            box = pygame.Rect(0, 0, 26, 26)
+            box.center = (r.centerx, r.y + 20)
+            self.icon(surface, box, self.active)
+        text_color = theme.ACCENT if self.active else theme.TEXT_DIM
+        draw_text(
+            surface,
+            fonts.label,
+            self.label,
+            (r.centerx, r.bottom - 7),
+            text_color,
+            anchor="midbottom",
+        )
+        if self.hotkey_hint:
+            draw_text(
+                surface,
+                fonts.label,
+                self.hotkey_hint,
+                (r.right - 5, r.y + 3),
+                theme.ACCENT if self.active else theme.TEXT_FAINT,
+                anchor="topright",
             )
 
 

@@ -3,6 +3,7 @@ import pytest
 from tests.factories import make_buggy
 from torque.config import GameRules
 from torque.domain.design import LinkKind, VehicleDesign, WheelKind
+from torque.domain.parts import WheelSize
 from torque.game.editor import LEFT, RIGHT, BuildEditor, Tool
 
 PICK = 0.2
@@ -167,3 +168,107 @@ def test_issues_are_cached_and_refresh_on_change(ed: BuildEditor) -> None:
     ed.tool = Tool.CORE
     click(ed, 0, 1)
     assert ed.issues is not first
+
+
+def test_every_tool_has_a_unique_key() -> None:
+    keys = [t.key for t in Tool]
+    assert len(keys) == len(set(keys)) == 15
+    assert [Tool.for_key(str(i)) for i in range(1, 10)] == [
+        Tool.BEAM,
+        Tool.SPRING,
+        Tool.NODE,
+        Tool.WHEEL,
+        Tool.MOTOR,
+        Tool.BALLAST,
+        Tool.CORE,
+        Tool.MOVE,
+        Tool.DELETE,
+    ]
+    assert Tool.for_key("w") is Tool.WING
+
+
+@pytest.mark.parametrize(
+    ("tool", "kind"),
+    [
+        (Tool.ROPE, LinkKind.ROPE),
+        (Tool.PISTON, LinkKind.PISTON),
+        (Tool.WING, LinkKind.WING),
+        (Tool.SKID, LinkKind.SKID),
+    ],
+)
+def test_link_tools_draw_their_kind(ed: BuildEditor, tool: Tool, kind: LinkKind) -> None:
+    ed.tool = tool
+    drag(ed, (0, 1), (2, 1))
+    assert [lk.kind for lk in ed.design.links] == [kind]
+
+
+def test_wheel_tool_cycles_size_on_same_kind(ed: BuildEditor) -> None:
+    ed.design.add_node(0, 1)
+    ed.tool = Tool.WHEEL
+    click(ed, 0, 1)
+    click(ed, 0, 1)
+    wheel = ed.design.wheels[0]
+    assert wheel.size is WheelSize.LARGE
+    ed.tool = Tool.MOTOR
+    click(ed, 0, 1)  # swapping the kind keeps the size
+    assert ed.design.wheels[0].kind is WheelKind.MOTOR
+    assert ed.design.wheels[0].size is WheelSize.LARGE
+
+
+def test_thruster_points_at_nearer_end_and_flips(ed: BuildEditor) -> None:
+    drag(ed, (0, 1), (2, 1))
+    a, b = ed.design.nodes
+    ed.tool = Tool.THRUSTER
+    click(ed, 1.6, 1.0)
+    assert ed.design.thrusters[0].toward == b.id
+    click(ed, 1.0, 1.05)
+    assert ed.design.thrusters[0].toward == a.id
+    ed.tool = Tool.DELETE
+    click(ed, 1.0, 1.0)  # the thruster goes first, then the beam
+    assert not ed.design.thrusters and ed.design.links
+    click(ed, 1.0, 1.0)
+    assert not ed.design.links
+
+
+def test_thruster_refuses_springs(ed: BuildEditor) -> None:
+    ed.tool = Tool.SPRING
+    drag(ed, (0, 1), (2, 1))
+    ed.tool = Tool.THRUSTER
+    click(ed, 1.0, 1.0)
+    assert not ed.design.thrusters and ed.message
+
+
+def test_hinge_picks_the_arm_toward_the_click_and_flips(ed: BuildEditor) -> None:
+    drag(ed, (0, 1), (1, 1))
+    drag(ed, (1, 1), (2, 1))
+    drag(ed, (1, 1), (1, 2))
+    mid = ed.design.node_at(1, 1, 0.01)
+    up = ed.design.node_at(1, 2, 0.01)
+    assert mid is not None and up is not None
+    ed.tool = Tool.HINGE
+    click(ed, 1.0, 1.1)  # slightly above the node: the vertical beam swings
+    hinge = ed.design.hinges[0]
+    assert ed.design.link(hinge.link_b).joins(mid.id, up.id)
+    click(ed, 1.0, 1.0)
+    assert ed.design.hinges[0].swing_deg == -90
+    ed.tool = Tool.DELETE
+    click(ed, 1.0, 1.0)
+    assert not ed.design.hinges and len(ed.design.nodes) == 4
+
+
+def test_hinge_needs_two_rigid_links(ed: BuildEditor) -> None:
+    drag(ed, (0, 1), (1, 1))
+    ed.tool = Tool.HINGE
+    click(ed, 1.0, 1.0)
+    assert not ed.design.hinges and ed.message
+
+
+def test_link_preview_uses_the_tool_limits(ed: BuildEditor) -> None:
+    ed.tool = Tool.ROPE
+    ed.pointer_down(0, 1, LEFT, PICK)
+    ed.pointer_move(-4, 1)  # 4 m: too long for a piston, fine for a rope
+    preview = ed.link_preview()
+    assert preview is not None and preview.valid
+    ed.tool = Tool.PISTON
+    preview = ed.link_preview()
+    assert preview is not None and not preview.valid
