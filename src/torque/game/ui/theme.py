@@ -41,10 +41,77 @@ TOPSOIL: Color = (132, 96, 64)
 GROUND_FILL: Color = (104, 76, 54)
 DEEP_SOIL: Color = (66, 49, 40)
 PEBBLE: Color = (150, 128, 104)
+ROCK: Color = (150, 148, 142)
 PEBBLE_DARK: Color = (96, 78, 62)
 GROUND_EDGE: Color = GRASS_DARK
 MARKER: Color = (40, 48, 62)
 FLAG: Color = (238, 90, 80)
+
+
+@dataclass(frozen=True, slots=True)
+class GroundPalette:
+    cap: Color
+    """Surface layer (grass, dry grass, stone, sand...)."""
+    cap_light: Color
+    cap_dark: Color
+    top: Color
+    mid: Color
+    deep: Color
+    pebble: Color
+    tufts: bool = True
+
+
+MEADOW_GROUND = GroundPalette(
+    GRASS, GRASS_LIGHT, GRASS_DARK, TOPSOIL, GROUND_FILL, DEEP_SOIL, PEBBLE
+)
+HILLS_GROUND = GroundPalette(
+    (128, 172, 70),
+    (162, 198, 90),
+    (86, 126, 52),
+    (138, 102, 66),
+    (108, 80, 56),
+    (70, 52, 42),
+    PEBBLE,
+)
+ROCKS_GROUND = GroundPalette(
+    (150, 154, 150),
+    (186, 190, 184),
+    (102, 106, 108),
+    (126, 116, 104),
+    (98, 90, 84),
+    (66, 62, 60),
+    (170, 168, 160),
+    tufts=False,
+)
+BADLANDS_GROUND = GroundPalette(
+    (214, 146, 92),
+    (236, 178, 122),
+    (166, 98, 62),
+    (186, 112, 72),
+    (150, 84, 56),
+    (104, 58, 44),
+    (222, 168, 120),
+    tufts=False,
+)
+CANYON_GROUND = GroundPalette(
+    (230, 198, 140),
+    (246, 222, 172),
+    (186, 146, 96),
+    (204, 152, 98),
+    (166, 112, 74),
+    (112, 74, 54),
+    (236, 206, 160),
+    tufts=False,
+)
+JUMPS_GROUND = GroundPalette(
+    (168, 186, 82),
+    (196, 210, 110),
+    (120, 140, 56),
+    (160, 116, 72),
+    (124, 88, 58),
+    (78, 56, 42),
+    PEBBLE,
+)
 
 # ---- build workspace --------------------------------------------------------------------
 

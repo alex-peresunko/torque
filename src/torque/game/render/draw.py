@@ -18,15 +18,13 @@ from torque.game.render import prims
 from torque.game.render.backdrop import hash01
 from torque.game.render.camera import Camera
 from torque.game.ui import theme
-from torque.game.ui.widgets import draw_pill
-from torque.physics.terrain import TerrainStream
+from torque.game.ui.widgets import draw_pill, draw_text
+from torque.physics.terrain import FeatureKind, TerrainStream, ZoneKind
 from torque.physics.vehicle import Vehicle
 
 Point = tuple[float, float]
 HeightFn = Callable[[float], float]
 
-# soil strata: (depth below the surface in metres, colour), drawn top to bottom
-_STRATA = ((0.0, theme.TOPSOIL), (0.7, theme.GROUND_FILL), (2.4, theme.DEEP_SOIL))
 _GRASS_M = 0.22
 _DECOR_CELL_M = 0.9
 
@@ -34,34 +32,203 @@ _DECOR_CELL_M = 0.9
 # ---- ground ---------------------------------------------------------------------------------
 
 
+_PALETTES: dict[ZoneKind, theme.GroundPalette] = {
+    ZoneKind.MEADOW: theme.MEADOW_GROUND,
+    ZoneKind.HILLS: theme.HILLS_GROUND,
+    ZoneKind.ROCKS: theme.ROCKS_GROUND,
+    ZoneKind.BADLANDS: theme.BADLANDS_GROUND,
+    ZoneKind.CANYON: theme.CANYON_GROUND,
+    ZoneKind.JUMPS: theme.JUMPS_GROUND,
+}
+
+
+def ground_palette(kind: ZoneKind) -> theme.GroundPalette:
+    return _PALETTES[kind]
+
+
+_BLEND_M = 8.0
+_BLEND_STEPS = 12
+_STRATA_DEPTHS = (0.7, 2.4)
+
+
+@lru_cache(maxsize=256)
+def _blended(a: ZoneKind, b: ZoneKind, step: int) -> theme.GroundPalette:
+    pa, pb = _PALETTES[a], _PALETTES[b]
+    t = step / _BLEND_STEPS
+    mix = theme.lerp_color
+    return theme.GroundPalette(
+        mix(pa.cap, pb.cap, t),
+        mix(pa.cap_light, pb.cap_light, t),
+        mix(pa.cap_dark, pb.cap_dark, t),
+        mix(pa.top, pb.top, t),
+        mix(pa.mid, pb.mid, t),
+        mix(pa.deep, pb.deep, t),
+        mix(pa.pebble, pb.pebble, t),
+        tufts=pa.tufts if t < 0.5 else pb.tufts,
+    )
+
+
+def _palette_at(terrain: TerrainStream, x: float) -> theme.GroundPalette:
+    """Zone palette at ``x``, cross-faded in a few steps around zone boundaries."""
+    gen = terrain.generator
+    zone = gen.zone_at(x)
+    half = _BLEND_M / 2
+    if zone.index > 0 and x < zone.start + half:
+        prev = gen.plan.zone(zone.index - 1)
+        t = 0.5 + (x - zone.start) / _BLEND_M
+        return _blended(prev.kind, zone.kind, round(t * _BLEND_STEPS))
+    if x > zone.end - half:
+        nxt = gen.plan.zone(zone.index + 1)
+        t = 0.5 - (zone.end - x) / _BLEND_M
+        return _blended(zone.kind, nxt.kind, round(t * _BLEND_STEPS))
+    return _blended(zone.kind, zone.kind, 0)
+
+
 def draw_terrain(surface: pygame.Surface, camera: Camera, terrain: TerrainStream) -> None:
+    """Visible ground: far canyon wall, zone-coloured strata and cap, then the rocks."""
     x0, x1 = camera.visible_x_range(margin_m=2.0)
     points = [p for chunk in terrain.chunks for p in chunk.points if x0 <= p[0] <= x1]
-    draw_ground(surface, camera, points, terrain.generator.height)
+    if len(points) < 2:
+        return
+    gen = terrain.generator
+    rocks = [_rock_height(terrain, x) for x, _ in points]
+    ground = [(x, y - r) for (x, y), r in zip(points, rocks, strict=True)]
+    hills = [gen.hill_height(x) for x, _ in points]
+    _draw_far_wall(surface, camera, ground, hills, _palette_at(terrain, points[0][0]))
+
+    start = 0
+    palette = _palette_at(terrain, points[0][0])
+    for i in range(1, len(points)):
+        here = _palette_at(terrain, (points[i - 1][0] + points[i][0]) / 2)
+        if here is not palette:
+            draw_ground(surface, camera, ground[start:i], gen.height, palette, base=hills[start:i])
+            start, palette = i - 1, here
+    draw_ground(surface, camera, ground[start:], gen.height, palette, base=hills[start:])
+    _draw_rocks(surface, camera, terrain, x0, x1)
+
+
+def _rock_height(terrain: TerrainStream, x: float) -> float:
+    feature = terrain.generator.feature_at(x)
+    if feature is None or feature.kind is not FeatureKind.ROCKS:
+        return 0.0
+    return terrain.generator.feature_height(x)
+
+
+def _draw_far_wall(
+    surface: pygame.Surface,
+    camera: Camera,
+    ground: Sequence[Point],
+    hills: Sequence[float],
+    palette: theme.GroundPalette,
+) -> None:
+    """Back wall seen through ditches and gaps (where the ground dips below the hills)."""
+    if all(y >= h - 0.05 for (_, y), h in zip(ground, hills, strict=True)):
+        return
+    bottom = surface.get_height() + 10
+    line = [camera.world_to_screen(x, max(y, h)) for (x, y), h in zip(ground, hills, strict=True)]
+    color = theme.shade(theme.lerp_color(palette.mid, palette.deep, 0.5), 0.72)
+    prims.polygon(surface, [(line[0][0], bottom), *line, (line[-1][0], bottom)], color)
 
 
 def draw_ground(
-    surface: pygame.Surface, camera: Camera, points: Sequence[Point], height: HeightFn
+    surface: pygame.Surface,
+    camera: Camera,
+    points: Sequence[Point],
+    height: HeightFn,
+    palette: theme.GroundPalette = theme.MEADOW_GROUND,
+    *,
+    base: Sequence[float] | None = None,
 ) -> None:
-    """Grass-capped, layered soil below the polyline ``points`` (world metres)."""
+    """Capped, layered soil below the polyline ``points`` (world metres).
+
+    ``base`` gives the smooth hill height at each point; the deeper strata follow it rather
+    than the surface, so features cut through the layers like exposed rock.
+    """
     if len(points) < 2:
         return
     bottom = surface.get_height() + 10
-    for depth, color in _STRATA:
-        line = [camera.world_to_screen(x, y - depth) for x, y in points]
-        if line[0][1] > bottom and line[-1][1] > bottom and min(p[1] for p in line) > bottom:
+    hills = base if base is not None else [y for _, y in points]
+    layers = [(palette.top, [camera.world_to_screen(x, y) for x, y in points])]
+    for depth, color in zip(_STRATA_DEPTHS, (palette.mid, palette.deep), strict=True):
+        line = [
+            camera.world_to_screen(x, min(y - 0.25, h - depth))
+            for (x, y), h in zip(points, hills, strict=True)
+        ]
+        layers.append((color, line))
+    for color, line in layers:
+        if min(p[1] for p in line) > bottom:
             continue
         prims.polygon(surface, [(line[0][0], bottom), *line, (line[-1][0], bottom)], color)
 
-    _draw_pebbles(surface, camera, points[0][0], points[-1][0], height)
+    _draw_pebbles(
+        surface, camera, x0=points[0][0], x1=points[-1][0], height=height, base=palette.pebble
+    )
 
     top = [camera.world_to_screen(x, y) for x, y in points]
     under = [camera.world_to_screen(x, y - _GRASS_M) for x, y in points]
-    prims.polygon(surface, [*top, *reversed(under)], theme.GRASS)
+    prims.polygon(surface, [*top, *reversed(under)], palette.cap)
     edge = max(2.0, camera.scale(0.05))
-    prims.polyline(surface, under, edge, theme.GRASS_DARK)
-    prims.polyline(surface, top, max(2.0, camera.scale(0.04)), theme.GRASS_LIGHT)
-    _draw_tufts(surface, camera, points[0][0], points[-1][0], height)
+    prims.polyline(surface, under, edge, palette.cap_dark)
+    prims.polyline(surface, top, max(2.0, camera.scale(0.04)), palette.cap_light)
+    if palette.tufts:
+        _draw_tufts(
+            surface, camera, x0=points[0][0], x1=points[-1][0], height=height, palette=palette
+        )
+
+
+def _draw_rocks(
+    surface: pygame.Surface, camera: Camera, terrain: TerrainStream, x0: float, x1: float
+) -> None:
+    gen = terrain.generator
+    if gen.config.amplitude_scale == 0.0:
+        return
+    for zone in gen.plan.zones_between(max(x0, gen.config.start_pad_m), x1):
+        for feature in zone.features:
+            if feature.kind is not FeatureKind.ROCKS or feature.end < x0 or feature.start > x1:
+                continue
+            for k, rock in enumerate(_split_rocks(feature.knots)):
+                _draw_rock(surface, camera, gen.hill_height, rock, k)
+
+
+def _split_rocks(knots: Sequence[tuple[float, float]]) -> list[list[tuple[float, float]]]:
+    """Individual rocks: runs of knots between zero-height knots."""
+    rocks: list[list[tuple[float, float]]] = []
+    current: list[tuple[float, float]] = []
+    for x, h in knots:
+        if h == 0.0:
+            if len(current) > 0:
+                current.append((x, 0.0))
+                rocks.append(current)
+            current = [(x, 0.0)]
+        else:
+            current.append((x, h))
+    return rocks
+
+
+def _draw_rock(
+    surface: pygame.Surface,
+    camera: Camera,
+    hill: HeightFn,
+    knots: Sequence[tuple[float, float]],
+    salt: int,
+) -> None:
+    sink = 0.0
+    top = [camera.world_to_screen(x, hill(x) + h) for x, h in knots]
+    left, right = knots[0][0], knots[-1][0]
+    base = [
+        camera.world_to_screen(right, hill(right) - sink),
+        camera.world_to_screen(left, hill(left) - sink),
+    ]
+    color = theme.shade(theme.ROCK, 0.85 + 0.25 * hash01(round(left * 100), salt))
+    prims.polygon(surface, [*top, *base], theme.shade(color, 0.62))
+    inset = max(1.5, camera.scale(0.04))
+    inner = [(x, y + inset) for x, y in top[1:-1]]
+    if len(inner) >= 2:
+        prims.polygon(surface, [top[0], *inner, top[-1], *base], color)
+        peak = max(range(len(top)), key=lambda i: -top[i][1])
+        prims.polyline(
+            surface, top[: peak + 1], max(1.5, camera.scale(0.03)), theme.shade(color, 1.25)
+        )
 
 
 def _cells(x0: float, x1: float) -> range:
@@ -69,7 +236,13 @@ def _cells(x0: float, x1: float) -> range:
 
 
 def _draw_pebbles(
-    surface: pygame.Surface, camera: Camera, x0: float, x1: float, height: HeightFn
+    surface: pygame.Surface,
+    camera: Camera,
+    *,
+    x0: float,
+    x1: float,
+    height: HeightFn,
+    base: theme.Color,
 ) -> None:
     for i in _cells(x0, x1):
         if hash01(i, 11) > 0.45:
@@ -82,13 +255,19 @@ def _draw_pebbles(
             continue
         rect = pygame.Rect(0, 0, round(size * 2.2), round(size * 1.4))
         rect.center = (round(cx), round(cy))
-        color = theme.shade(theme.PEBBLE, 0.8 + 0.25 * hash01(i, 15) - 0.25 * (depth > 1.5))
-        pygame.draw.ellipse(surface, theme.PEBBLE_DARK, rect.move(0, 2))
+        color = theme.shade(base, 0.8 + 0.25 * hash01(i, 15) - 0.25 * (depth > 1.5))
+        pygame.draw.ellipse(surface, theme.shade(base, 0.62), rect.move(0, 2))
         pygame.draw.ellipse(surface, color, rect)
 
 
 def _draw_tufts(
-    surface: pygame.Surface, camera: Camera, x0: float, x1: float, height: HeightFn
+    surface: pygame.Surface,
+    camera: Camera,
+    *,
+    x0: float,
+    x1: float,
+    height: HeightFn,
+    palette: theme.GroundPalette,
 ) -> None:
     blade = camera.scale(0.16)
     if blade < 3:
@@ -100,7 +279,7 @@ def _draw_tufts(
         bx, by = camera.world_to_screen(x, height(x))
         h = blade * (0.7 + 0.6 * hash01(i, 23))
         for k, lean in enumerate((-0.45, 0.0, 0.4)):
-            color = theme.GRASS_LIGHT if k == 1 else theme.GRASS
+            color = palette.cap_light if k == 1 else palette.cap
             tip = (bx + lean * h + (k - 1) * 2, by - h * (1.0 if k == 1 else 0.75))
             prims.polygon(
                 surface,
@@ -145,6 +324,45 @@ def draw_distance_markers(
                 theme.ACCENT,
                 text_color=theme.PANEL,
             )
+
+
+def draw_zone_signs(
+    surface: pygame.Surface, camera: Camera, terrain: TerrainStream, fonts: theme.Fonts
+) -> None:
+    """A sign post at the entrance of every zone in view."""
+    x0, x1 = camera.visible_x_range(margin_m=4.0)
+    gen = terrain.generator
+    for zone in gen.plan.zones_between(max(x0, gen.config.start_pad_m), x1):
+        if zone.index == 0 or not x0 <= zone.start <= x1:
+            continue
+        x = zone.start
+        ground = gen.height(x)
+        base = camera.world_to_screen(x, ground - 0.05)
+        top = camera.world_to_screen(x, ground + 2.3)
+        post_w = max(2.0, camera.scale(0.08))
+        prims.line(surface, base, top, post_w, theme.MARKER)
+        title = zone.display_name.upper()
+        level = "REST" if zone.level == 0 else f"LV {zone.level}"
+        title_w, title_h = fonts.label.size(title)
+        level_w, _ = fonts.label.size(level)
+        board = pygame.Rect(0, 0, title_w + level_w + 38, title_h + 14)
+        board.midbottom = (round(top[0]), round(top[1]) + 4)
+        palette = ground_palette(zone.kind)
+        prims.drop_shadow(surface, board, 6, blur=6, offset=(0, 3), alpha=80)
+        prims.rounded_rect(
+            surface, board, (*theme.PANEL, 235), 6, border=(*palette.cap, 255), border_width=2
+        )
+        draw_text(
+            surface, fonts.label, title, (board.x + 12, board.centery), theme.TEXT, anchor="midleft"
+        )
+        draw_text(
+            surface,
+            fonts.label,
+            level,
+            (board.right - 10, board.centery),
+            palette.cap_light,
+            anchor="midright",
+        )
 
 
 def _flag_post(

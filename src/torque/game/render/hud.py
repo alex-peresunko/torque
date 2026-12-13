@@ -5,6 +5,7 @@ from __future__ import annotations
 import pygame
 
 from torque.game.render import prims
+from torque.game.render.draw import ground_palette
 from torque.game.ui import theme
 from torque.game.ui.widgets import (
     Button,
@@ -16,6 +17,7 @@ from torque.game.ui.widgets import (
     draw_text,
 )
 from torque.physics.session import EndReason, RunResult, RunSession, ThrottleMode
+from torque.physics.terrain import Zone
 
 RUN_HINTS = [
     ("M", "auto / manual"),
@@ -44,9 +46,13 @@ _MARGIN = 16
 
 
 def draw_hud(
-    surface: pygame.Surface, fonts: theme.Fonts, session: RunSession, best_m: float | None
+    surface: pygame.Surface,
+    fonts: theme.Fonts,
+    session: RunSession,
+    best_m: float | None,
+    zone: Zone | None = None,
 ) -> None:
-    _draw_stats_card(surface, fonts, session, best_m)
+    _draw_stats_card(surface, fonts, session, best_m, zone)
     _draw_badges(surface, fonts, session)
     if best_m is not None and best_m > 0:
         _draw_progress(surface, fonts, session.distance, best_m)
@@ -55,12 +61,23 @@ def draw_hud(
 
 
 def _draw_stats_card(
-    surface: pygame.Surface, fonts: theme.Fonts, session: RunSession, best_m: float | None
+    surface: pygame.Surface,
+    fonts: theme.Fonts,
+    session: RunSession,
+    best_m: float | None,
+    zone: Zone | None,
 ) -> None:
     rect = pygame.Rect(_MARGIN, _MARGIN, 272, 176)
     draw_panel(surface, rect, 215)
     x, y = rect.x + 18, rect.y + 14
     draw_label(surface, fonts.label, "Distance", (x, y))
+    if zone is not None:
+        name = zone.display_name.upper()
+        tag = f"{name}  LV {zone.level}" if zone.level else name
+        palette = ground_palette(zone.kind)
+        draw_text(
+            surface, fonts.label, tag, (rect.right - 18, y), palette.cap_light, anchor="topright"
+        )
     value = draw_text(surface, fonts.huge, f"{session.distance:.1f}", (x - 2, y + 12), theme.ACCENT)
     draw_text(
         surface,
@@ -196,6 +213,32 @@ def _draw_hint_bar(surface: pygame.Surface, fonts: theme.Fonts) -> None:
 
 
 # ---- results ---------------------------------------------------------------------------------
+
+
+def draw_zone_banner(surface: pygame.Surface, fonts: theme.Fonts, zone: Zone, age_s: float) -> None:
+    """Big zone title that fades in and out when a new zone starts."""
+    duration = 2.6
+    if age_s >= duration:
+        return
+    fade = min(1.0, age_s / 0.3, (duration - age_s) / 0.6)
+    alpha = round(255 * max(0.0, fade))
+    palette = ground_palette(zone.kind)
+    title = fonts.huge.render(zone.display_name, True, theme.TEXT)
+    sub_text = "Take a breather" if zone.level == 0 else f"Zone level {zone.level}"
+    sub = fonts.bold.render(sub_text, True, palette.cap_light)
+    width = max(title.get_width(), sub.get_width()) + 80
+    card = pygame.Rect(0, 0, width, title.get_height() + sub.get_height() + 34)
+    card.center = (surface.get_width() // 2, round(surface.get_height() * 0.3))
+    layer = pygame.Surface(card.size, pygame.SRCALPHA)
+    local = layer.get_rect()
+    prims.rounded_rect(layer, local, (*theme.PANEL, 200), 14)
+    bar = pygame.Rect(0, 0, 56, 5)
+    bar.midtop = (local.centerx, 10)
+    prims.rounded_rect(layer, bar, (*palette.cap, 255), 2)
+    layer.blit(title, title.get_rect(midtop=(local.centerx, 16)))
+    layer.blit(sub, sub.get_rect(midtop=(local.centerx, 16 + title.get_height())))
+    layer.set_alpha(alpha)
+    surface.blit(layer, card.topleft)
 
 
 def results_card(surface_size: tuple[int, int]) -> pygame.Rect:

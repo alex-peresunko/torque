@@ -102,11 +102,18 @@ class Zone:
     def display_name(self) -> str:
         return self.kind.display_name
 
-    def feature_height(self, x: float) -> float:
+    def feature_at(self, x: float) -> Feature | None:
+        """The feature whose span contains ``x``, if any."""
         if not self.features:
-            return 0.0
+            return None
         i = bisect.bisect_right([f.start for f in self.features], x) - 1
-        return self.features[i].height(x) if i >= 0 else 0.0
+        if i < 0 or x >= self.features[i].end:
+            return None
+        return self.features[i]
+
+    def feature_height(self, x: float) -> float:
+        feature = self.feature_at(x)
+        return feature.height(x) if feature is not None else 0.0
 
     def knot_xs(self, x0: float, x1: float) -> list[float]:
         return [

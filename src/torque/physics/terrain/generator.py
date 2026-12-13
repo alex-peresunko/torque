@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from torque.config import TerrainConfig
+from torque.physics.terrain.features import Feature
 from torque.physics.terrain.noise import smoothstep, value_noise
 from torque.physics.terrain.zones import Zone, ZonePlan
 
@@ -49,14 +50,29 @@ class TerrainGenerator:
         return tuple(a * scale for a in amps)
 
     def height(self, x: float) -> float:
+        """Ground height at ``x``: the hills plus any feature."""
+        return self.hill_height(x) + self.feature_height(x)
+
+    def hill_height(self, x: float) -> float:
+        """The smooth rolling hills alone, without features."""
         if x <= self.config.start_pad_m:
             return 0.0
         total = 0.0
         for k, (layer, amp) in enumerate(zip(_LAYERS, self.hill_amplitudes(x), strict=True)):
             if amp:
                 total += amp * value_noise(self.seed, k, x / layer.wavelength_m)
-        zone = self.plan.zone_at(x)
-        return total + zone.feature_height(x) * self.config.amplitude_scale
+        return total
+
+    def feature_at(self, x: float) -> Feature | None:
+        if x <= self.config.start_pad_m:
+            return None
+        return self.plan.zone_at(x).feature_at(x)
+
+    def feature_height(self, x: float) -> float:
+        feature = self.feature_at(x)
+        if feature is None:
+            return 0.0
+        return feature.height(x) * self.config.amplitude_scale
 
     def knot_xs(self, x0: float, x1: float) -> list[float]:
         """Feature corner positions in [x0, x1]; sampling them keeps walls and edges sharp."""

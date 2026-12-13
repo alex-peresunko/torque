@@ -54,7 +54,26 @@ A run ends when:
 - the core touches the ground;
 - the vehicle makes no progress for 5 s;
 - the battery is empty;
-- the vehicle loses all drive because overloaded beams snapped.
+- the vehicle loses all drive because overloaded joints snapped or wheels came off.
+
+Joints break when overloaded: hit a wall hard or land badly off a jump and beams snap and
+wheels come off. Triangulated frames and spring suspension spread the load.
+
+**The track** is a sequence of zones, each harder than the last, announced by a sign and a
+banner:
+
+| Zone | What it tests |
+|---|---|
+| Meadow | Nothing much. The opening stretch, and a short rest between harder groups |
+| Rolling Hills | Big climbs and descents: power, grip and balance |
+| Rock Field | Fields of jagged rocks: ground clearance and suspension |
+| Canyon | Ditches and sheer-walled gaps: wheelbase (or speed) to cross them |
+| Badlands | Step-ups and ledge drops: climbing faces without flipping |
+| Jump Park | Kickers with sheer drops: stability in the air and surviving the landing |
+
+The first five hard zones come in the order above. After that they are drawn at random and
+keep growing in size and density. The starter buggy usually ends in its first Canyon (about
+300 m); a well-built vehicle can go much further before its battery runs out.
 
 ## Development
 

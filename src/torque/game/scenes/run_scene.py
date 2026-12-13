@@ -8,10 +8,16 @@ from torque.domain.design import VehicleDesign
 from torque.game.render import prims
 from torque.game.render.backdrop import Backdrop
 from torque.game.render.camera import Camera
-from torque.game.render.draw import draw_distance_markers, draw_terrain, draw_vehicle
+from torque.game.render.draw import (
+    draw_distance_markers,
+    draw_terrain,
+    draw_vehicle,
+    draw_zone_signs,
+)
 from torque.game.render.hud import (
     draw_hud,
     draw_results,
+    draw_zone_banner,
     frozen_backdrop,
     results_buttons,
     results_card,
@@ -53,6 +59,8 @@ class RunScene(Scene):
         self.recorded = False
         self.new_best = False
         self._results_bg: pygame.Surface | None = None
+        self.zone = self.session.terrain.generator.zone_at(x)
+        self.zone_age = 99.0
 
     # ---- events --------------------------------------------------------------------------
 
@@ -85,6 +93,12 @@ class RunScene(Scene):
         x, y = self.session.vehicle.position
         self.camera.follow((x + _LOOK_AHEAD_M, y + 0.5), dt)
 
+        zone = self.session.terrain.generator.zone_at(self.session.vehicle.position[0])
+        if zone.index > self.zone.index:
+            self.zone = zone
+            self.zone_age = 0.0
+        self.zone_age += dt
+
         result = self.session.result
         if result is not None and not self.recorded:
             self.recorded = True
@@ -104,7 +118,9 @@ class RunScene(Scene):
             if result is not None:
                 self._results_bg = frozen_backdrop(surface)
                 surface.blit(self._results_bg, (0, 0))
-        draw_hud(surface, fonts, self.session, self.best_m)
+        draw_hud(surface, fonts, self.session, self.best_m, self.zone)
+        if result is None:
+            draw_zone_banner(surface, fonts, self.zone, self.zone_age)
         if result is not None:
             draw_results(
                 surface,
@@ -119,6 +135,7 @@ class RunScene(Scene):
         terrain = self.session.terrain
         self.backdrop.draw(surface, self.camera)
         draw_terrain(surface, self.camera, terrain)
+        draw_zone_signs(surface, self.camera, terrain, self.ctx.fonts)
         draw_distance_markers(
             surface, self.camera, terrain, self.ctx.fonts, self.start_x, best_m=self.best_m
         )

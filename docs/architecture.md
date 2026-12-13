@@ -3,7 +3,8 @@
 ## Goal
 A 2D vehicle-building game. In **Build mode** the player places nodes and connects them with beams,
 springs and wheels (some motorised). In **Run mode** the design is turned into a rigid-body
-simulation that drives over endless, seeded, increasingly rough terrain until it fails. Score =
+simulation that drives over an endless, seeded track of increasingly hard zones (see ADR 0006)
+until it fails. Score =
 distance travelled.
 
 ## Layers
