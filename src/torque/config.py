@@ -81,8 +81,17 @@ class DisplayConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class AudioConfig:
+    enabled: bool = True
+    """Start with sound on (V toggles it in game)."""
+    volume: float = 0.7
+    """Master volume, 0..1."""
+
+
+@dataclass(frozen=True, slots=True)
 class Config:
     rules: GameRules = field(default_factory=GameRules)
     physics: PhysicsConfig = field(default_factory=PhysicsConfig)
     terrain: TerrainConfig = field(default_factory=TerrainConfig)
     display: DisplayConfig = field(default_factory=DisplayConfig)
+    audio: AudioConfig = field(default_factory=AudioConfig)
