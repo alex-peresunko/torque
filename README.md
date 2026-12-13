@@ -11,6 +11,43 @@ uv sync
 uv run torque
 ```
 
+Designs and best scores are saved under `~/.torque/`. Set `TORQUE_HOME` to use a different folder.
+
+## How to play
+
+**Build mode**
+| Input | Action |
+|---|---|
+| `1`–`9` / toolbar | Beam, Spring, Node, Wheel, Motor wheel, Ballast, Core, Move, Delete |
+| Drag (Beam/Spring) | Connect two nodes. Dragging to empty space creates a node there |
+| Right-click | Delete the part under the cursor (Ballast tool: remove 10 kg) |
+| `G` | Toggle grid snap |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `Ctrl+S` / `Ctrl+O` / `Ctrl+N` | Save / load / new design |
+| `[` `]` / `R` | Change / randomise the terrain seed |
+| `Enter` / `Space` | Run (only when there are no errors in the side panel) |
+
+Rules:
+- every design needs exactly one **core** (the driver);
+- everything must be connected to the core;
+- motor wheels need a beam on their node;
+- the total cost must stay within budget.
+
+**Run mode**
+| Input | Action |
+|---|---|
+| `M` | Toggle auto throttle and manual throttle |
+| `A`/`D` or `←`/`→` | Manual throttle |
+| `R` | Restart the same run |
+| `Esc` / `B` | Back to build |
+| Mouse wheel | Zoom |
+
+A run ends when:
+- the core touches the ground;
+- the vehicle makes no progress for 5 s;
+- the battery is empty;
+- the vehicle loses all drive because overloaded beams snapped.
+
 ## Development
 
 ```bash
