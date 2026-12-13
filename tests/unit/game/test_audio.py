@@ -4,6 +4,7 @@ import math
 import pytest
 
 from torque.game.audio import synth
+from torque.game.audio.run_sounds import _crossfade
 
 
 @pytest.mark.parametrize("name", [*synth.ONE_SHOTS, *synth.LOOPS])
@@ -40,3 +41,22 @@ def test_sweep_and_filters_behave() -> None:
     hiss = synth.noise(0.2, 1)
     low = synth.lowpass(hiss, 200)
     assert sum(abs(x) for x in low) < sum(abs(x) for x in hiss) / 3
+
+
+def test_engine_crossfade_is_equal_power_and_ordered() -> None:
+    assert _crossfade(0.0, 4) == pytest.approx([1.0, 0.0, 0.0, 0.0])
+    assert _crossfade(1.0, 4) == pytest.approx([0.0, 0.0, 0.0, 1.0])
+    for p in (0.1, 0.4, 0.5, 0.77):
+        gains = _crossfade(p, 4)
+        assert sum(g * g for g in gains) == pytest.approx(1.0)
+    assert _crossfade(0.5, 4)[1] > 0 and _crossfade(0.5, 4)[2] > 0
+
+
+def test_engine_is_pulsed_not_a_steady_tone() -> None:
+    signal = synth.engine(42)
+    # loudness in 5 ms windows swings a lot: separate exhaust pulses
+    w = synth.RATE // 200
+    energy = [sum(abs(x) for x in signal[i : i + w]) for i in range(0, len(signal) - w, w)]
+    mean = sum(energy) / len(energy)
+    assert max(energy) > 1.5 * mean
+    assert min(energy) < 0.5 * mean

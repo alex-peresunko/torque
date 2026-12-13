@@ -23,6 +23,21 @@ _ENDINGS = {
 }
 
 
+_ENGINE_LAYERS = ("engine_idle", "engine_low", "engine_mid", "engine_high")
+"""Engine loops from idle to full revs; pygame can't pitch-shift, so revs cross-fade them."""
+
+
+def _crossfade(position: float, count: int) -> list[float]:
+    """Equal-power gains for ``count`` layers at ``position`` in [0, 1] (0 = first layer)."""
+    x = max(0.0, min(1.0, position)) * (count - 1)
+    lower = min(int(x), count - 2)
+    t = x - lower
+    gains = [0.0] * count
+    gains[lower] = math.cos(t * math.pi / 2)
+    gains[lower + 1] = math.sin(t * math.pi / 2)
+    return gains
+
+
 class RunSounds:
     def __init__(self, audio: Audio, session: RunSession) -> None:
         self.audio = audio
@@ -78,18 +93,14 @@ class RunSounds:
                 for w in driven
                 if w.motor is not None
             ) / len(driven)
-            spin = min(1.0, spin)
             load = abs(vehicle.throttle) if vehicle.has_energy else 0.0
-            level = 0.15 + 0.55 * load + 0.2 * spin
+            # revs follow the wheels, but a loaded engine revs up even while stalled
+            rpm = min(1.0, max(spin, 0.35 * load))
+            level = 0.35 + 0.45 * load + 0.2 * rpm
         else:
-            spin, level = 0.0, 0.0
-        # cross-fade three engine pitches by wheel spin
-        low = max(0.0, 1.0 - spin * 2.0)
-        high = max(0.0, spin * 2.0 - 1.0)
-        mid = 1.0 - low - high
-        self._loop("engine_low", level * low, dt)
-        self._loop("engine_mid", level * mid, dt)
-        self._loop("engine_high", level * high, dt)
+            rpm, level = 0.0, 0.0
+        for name, gain in zip(_ENGINE_LAYERS, _crossfade(rpm, len(_ENGINE_LAYERS)), strict=True):
+            self._loop(name, level * gain, dt, rate=10.0)
 
     def _loop(self, name: str, target: float, dt: float, *, rate: float = 8.0) -> None:
         current = self._levels.get(name, 0.0)

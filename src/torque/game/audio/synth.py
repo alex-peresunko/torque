@@ -197,21 +197,56 @@ def run_start() -> Signal:
     return normalise(envelope(lowpass(rev, (500, 1_600)), 0.05, 0.25), 0.7)
 
 
-def engine(freq: int, *, rough: float = 0.25) -> Signal:
-    """A one-second engine loop at ``freq`` Hz: an integer number of cycles, so it loops.
+def resonate(signal: Sequence[float], freq: float, bandwidth: float) -> Signal:
+    """Two-pole resonator: rings at ``freq`` Hz, ``bandwidth`` Hz wide (a pipe or a cavity)."""
+    r = math.exp(-math.pi * bandwidth / RATE)
+    c1 = 2.0 * r * math.cos(math.tau * freq / RATE)
+    c2 = -r * r
+    gain = 1.0 - r
+    out: Signal = []
+    y1 = y2 = 0.0
+    for x in signal:
+        y = gain * x + c1 * y1 + c2 * y2
+        out.append(y)
+        y1, y2 = y, y1
+    return out
 
-    The amplitude throbs at a quarter of the pitch (the firing pulses).
+
+_FIRING_PATTERN = (1.0, 0.78, 0.92, 0.7)
+"""Relative strength of each cylinder's bang: the unevenness gives an engine its lope."""
+
+
+def engine(firing_hz: int, *, brightness: float = 1.0, seed: int = 11) -> Signal:
+    """A one-second engine loop: ``firing_hz`` exhaust pulses per second.
+
+    Each combustion is a short burst of noise plus a knock, timed with a little jitter and
+    weighted by :data:`_FIRING_PATTERN`. The pulse train then rings through the exhaust pipe
+    (two resonators) and is softened by a muffler (low-pass). Everything repeats exactly
+    once per second, and the filters run over two periods so the loop has no seam.
     """
     n = RATE
-    pulse = max(1, freq // 4)
-    out: Signal = []
-    for i in range(n):
-        t = i / RATE
-        base = saw((freq * t) % 1.0) * 0.7 + saw((2 * freq * t) % 1.0) * 0.3
-        throb = 1.0 - rough + rough * (0.5 + 0.5 * sine((pulse * t) % 1.0))
-        out.append(base * throb)
-    # filter two periods and keep the second: the filter is warmed up and the loop is exact
-    return normalise(lowpass(lowpass(out + out, freq * 6), freq * 9)[n:], 0.8)
+    rng = random.Random(seed + firing_hz)
+    burst_n = max(8, round(RATE * 0.004))
+    excitation = [0.0] * n
+    period = n / firing_hz
+    for k in range(firing_hz):
+        start = round(k * period + rng.uniform(-0.04, 0.04) * period) % n
+        strength = _FIRING_PATTERN[k % len(_FIRING_PATTERN)] * rng.uniform(0.9, 1.1)
+        for j in range(burst_n):
+            decay = math.exp(-j / (burst_n * 0.35))
+            knock = 1.0 if j == 0 else 0.0
+            excitation[(start + j) % n] += strength * (knock * 3.0 + rng.uniform(-1, 1) * decay)
+    twice = excitation + excitation
+    pipe = mix(
+        (resonate(twice, 70 + firing_hz * 1.2, 40), 1.0),
+        (resonate(twice, 190 + firing_hz * 2.0, 90), 0.55),
+        (resonate(twice, 520 + firing_hz * 3.0, 260), 0.18 * brightness),
+    )
+    body = lowpass(lowpass(pipe, 650 + 450 * brightness), 900 + 600 * brightness)
+    # a touch of the crankshaft's own hum underneath, at half the firing rate
+    hum = [0.12 * sine((firing_hz / 2 * i / RATE) % 1.0) for i in range(2 * n)]
+    mixed = [b + h for b, h in zip(body, hum, strict=True)]
+    return normalise(mixed[n:], 0.8)
 
 
 def thrust_loop() -> Signal:
@@ -310,9 +345,10 @@ ONE_SHOTS: dict[str, Callable[[], Signal]] = {
 """Sounds played once per event."""
 
 LOOPS: dict[str, Callable[[], Signal]] = {
-    "engine_low": lambda: engine(55, rough=0.35),
-    "engine_mid": lambda: engine(85),
-    "engine_high": lambda: engine(130, rough=0.15),
+    "engine_idle": lambda: engine(28, brightness=0.6),
+    "engine_low": lambda: engine(42, brightness=0.8),
+    "engine_mid": lambda: engine(62),
+    "engine_high": lambda: engine(88, brightness=1.2),
     "thrust": thrust_loop,
     "whir": whir_loop,
 }
