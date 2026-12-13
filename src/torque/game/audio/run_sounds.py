@@ -69,6 +69,8 @@ class RunSounds:
             if vehicle.has_actuators:
                 self.audio.play("clunk", 0.7)
         self._impacts(dt)
+        for _ in session.take_refuels():
+            self.audio.play("refuel", 0.8)
         self._breaks()
         self._run_delayed(dt)
 

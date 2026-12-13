@@ -15,6 +15,7 @@ from torque.domain.inputs import InputEvent, InputKind
 from torque.domain.parts import DEFAULT_CATALOG, Catalog
 from torque.domain.validation import has_errors, validate
 from torque.physics.factory import VehicleFactory
+from torque.physics.pickups import FuelBox, FuelBoxes
 from torque.physics.terrain import TerrainGenerator, TerrainStream
 from torque.physics.vehicle import Vehicle
 from torque.physics.world import CollisionType, PhysicsWorld
@@ -94,6 +95,7 @@ class RunSession:
         self.world = PhysicsWorld(config.physics)
         self.terrain = TerrainStream(TerrainGenerator(seed, config.terrain), self.world.space)
         self.terrain.update(0.0)
+        self.fuel = FuelBoxes(self.terrain.generator, config.rules)
         self.vehicle: Vehicle = VehicleFactory(catalog).build(
             design,
             self.world.space,
@@ -110,6 +112,9 @@ class RunSession:
         )
         self.impacts: list[float] = []
         """Impulses (N·s) of new vehicle-terrain contacts since the last :meth:`take_impacts`."""
+        self.refuels: list[FuelBox] = []
+        """Fuel boxes taken since the last :meth:`take_refuels`."""
+        self.last_refuel_time: float | None = None
         self.throttle_mode = ThrottleMode.AUTO
         self.manual_throttle = 0.0
         self.result: RunResult | None = None
@@ -210,6 +215,7 @@ class RunSession:
         self.world.step()
         self.vehicle.after_step(self.world.dt)
         self.steps += 1
+        self._collect_fuel()
         x = self.vehicle.position[0]
         self._max_x = max(self._max_x, x)
         self.terrain.update(x)
@@ -220,6 +226,17 @@ class RunSession:
             if self.is_over:
                 break
             self.step()
+
+    def _collect_fuel(self) -> None:
+        taken = self.fuel.collect(self.vehicle.part_positions())
+        if not taken:
+            return
+        for _ in taken:
+            self.vehicle.refuel(self.rules.fuel_refill_fraction)
+        self.last_refuel_time = self.world.time
+        self._stopped_since = None
+        if len(self.refuels) < _MAX_IMPACTS:
+            self.refuels.extend(taken)
 
     def _evaluate_end(self) -> None:
         now = self.world.time
@@ -255,6 +272,11 @@ class RunSession:
             self.vehicle.set_throttle(0.0)
             self.vehicle.set_thrust(False)
             self.result = RunResult(self.distance, self.world.time, reason)
+
+    def take_refuels(self) -> list[FuelBox]:
+        """Return and clear the fuel boxes taken since the last call (for sound, effects)."""
+        refuels, self.refuels = self.refuels, []
+        return refuels
 
     def take_impacts(self) -> list[float]:
         """Return and clear the impacts recorded since the last call (for sound, effects)."""

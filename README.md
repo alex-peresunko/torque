@@ -67,7 +67,7 @@ Rules:
 A run ends when:
 - the core touches the ground;
 - the vehicle makes no progress for 5 s;
-- the battery is empty;
+- the battery is empty and the vehicle has stopped short of a fuel box;
 - the vehicle loses all drive because overloaded joints snapped or wheels came off.
 
 Joints break when overloaded: hit a wall hard or land badly off a jump and beams snap and
@@ -87,7 +87,12 @@ banner:
 
 The first five hard zones come in the order above. After that they are drawn at random and
 keep growing in size and density. The starter buggy usually ends in its first Canyon (about
-300 m); a well-built vehicle can go much further before its battery runs out.
+300 m); a well-built vehicle can go much further.
+
+**Fuel boxes** (green battery crates) sit just past every zone sign. Drive any part of the
+vehicle through one to refill the battery to full; the HUD shows how far the next one is. An
+efficient vehicle reaches each box with energy to spare, so only a wasteful one (thrusters,
+pistons, heavy ballast) runs dry.
 
 ## Playing with friends
 

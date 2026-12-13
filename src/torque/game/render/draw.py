@@ -19,6 +19,7 @@ from torque.game.render.backdrop import hash01
 from torque.game.render.camera import Camera
 from torque.game.ui import theme
 from torque.game.ui.widgets import draw_pill, draw_text
+from torque.physics.pickups import FuelBoxes
 from torque.physics.terrain import FeatureKind, TerrainStream, ZoneKind
 from torque.physics.vehicle import Vehicle
 
@@ -363,6 +364,38 @@ def draw_zone_signs(
             palette.cap_light,
             anchor="midright",
         )
+
+
+_BOX_W_M = 0.8
+_BOX_H_M = 0.6
+_BOLT = ((0.1, -0.42), (-0.16, 0.04), (0.0, 0.04), (-0.08, 0.42), (0.18, -0.06), (0.02, -0.06))
+"""Lightning bolt on a fuel box, in box half-sizes (x right, y down)."""
+
+
+def draw_fuel_boxes(surface: pygame.Surface, camera: Camera, fuel: FuelBoxes) -> None:
+    """Fuel boxes in view: a battery crate with a bolt, or a faint outline once taken."""
+    x0, x1 = camera.visible_x_range(margin_m=1.0)
+    for box in fuel.between(x0, x1):
+        cx, base_y = camera.world_to_screen(box.x, box.y)
+        w, h = camera.scale(_BOX_W_M), camera.scale(_BOX_H_M)
+        body = pygame.Rect(0, 0, max(6, round(w)), max(5, round(h)))
+        body.midbottom = (round(cx), round(base_y) + 1)
+        if box.collected:
+            corners = [body.topleft, body.topright, body.bottomright, body.bottomleft]
+            prims.polygon(surface, corners, (*theme.TEXT, 40))
+            continue
+        glow = prims.radial_glow(round(w * 1.1), theme.OK, 70)
+        surface.blit(glow, glow.get_rect(center=body.center))
+        cap = pygame.Rect(0, 0, max(3, round(w * 0.3)), max(2, round(h * 0.14)))
+        cap.midbottom = (body.centerx, body.top + 1)
+        radius = max(2, round(h * 0.16))
+        prims.rounded_rect(surface, cap, (*theme.MARKER, 255), max(1, radius // 2))
+        prims.rounded_rect(
+            surface, body, (*theme.OK, 255), radius, border=(*theme.MARKER, 255), border_width=2
+        )
+        half_w, half_h = body.width / 2, body.height / 2
+        bolt = [(body.centerx + bx * half_w, body.centery + by * half_h) for bx, by in _BOLT]
+        prims.polygon(surface, bolt, theme.PANEL)
 
 
 def _flag_post(

@@ -314,6 +314,14 @@ def chime() -> Signal:
     )
 
 
+def refuel() -> Signal:
+    """A bright rising blip with a little fizz: energy coming back."""
+    a = envelope(tone(587.33, 0.09, triangle), 0.003, 0.05)
+    b = envelope(tone((880, 1_175), 0.22, triangle, curve=0.6), 0.003, 0.12)
+    fizz = envelope(highpass(noise(0.18, 12), 3_000), 0.01, 0.1)
+    return normalise(mix((a, 1.0), (b, 1.0), (fizz, 0.25), offset=(0.0, 0.07, 0.07)), 0.55)
+
+
 def fanfare() -> Signal:
     notes = [523.25, 659.25, 783.99, 1_046.5]
     lengths = [0.14, 0.14, 0.14, 0.6]
@@ -341,6 +349,7 @@ ONE_SHOTS: dict[str, Callable[[], Signal]] = {
     "stuck": stuck,
     "chime": chime,
     "fanfare": fanfare,
+    "refuel": refuel,
 }
 """Sounds played once per event."""
 

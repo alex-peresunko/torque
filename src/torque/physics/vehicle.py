@@ -190,6 +190,17 @@ class Vehicle:
     def has_energy(self) -> bool:
         return self.energy_j > 0.0
 
+    def refuel(self, fraction: float) -> None:
+        """Add ``fraction`` of the battery's capacity, up to full."""
+        gained = max(0.0, fraction) * self.battery_capacity_j
+        self.energy_j = min(self.battery_capacity_j, self.energy_j + gained)
+        self._apply_motor_commands()
+
+    def part_positions(self) -> list[tuple[float, float]]:
+        """Centres of every node and wheel, attached or not (fuel pickups)."""
+        bodies = [n.body for n in self.nodes.values()] + [w.body for w in self.wheels.values()]
+        return [(b.position.x, b.position.y) for b in bodies]
+
     @property
     def broken_count(self) -> int:
         """Number of joints that have failed so far (links and wheel axles)."""

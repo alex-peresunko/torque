@@ -13,6 +13,7 @@ from torque.game.render.backdrop import Backdrop
 from torque.game.render.camera import Camera
 from torque.game.render.draw import (
     draw_distance_markers,
+    draw_fuel_boxes,
     draw_terrain,
     draw_vehicle,
     draw_zone_signs,
@@ -214,6 +215,7 @@ class RunScene(Scene):
         draw_distance_markers(
             surface, self.camera, terrain, self.ctx.fonts, self.start_x, best_m=self.best_m
         )
+        draw_fuel_boxes(surface, self.camera, self.session.fuel)
         if self.ghost is not None:
             self._draw_ghost(surface)
         draw_vehicle(surface, self.camera, self.session.vehicle, terrain.generator.height)

@@ -27,6 +27,10 @@ class GameRules:
     stuck_min_progress_m: float = 0.5
     stopped_speed_mps: float = 0.2
     stopped_grace_s: float = 2.0
+    fuel_refill_fraction: float = 1.0
+    """Share of the battery a fuel box restores (capped at full)."""
+    fuel_pickup_radius_m: float = 1.0
+    """How close a part of the vehicle must come to a fuel box to take it."""
 
 
 @dataclass(frozen=True, slots=True)

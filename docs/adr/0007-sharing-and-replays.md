@@ -31,3 +31,5 @@ or server needed to start.
   is "playing well" or a tool-assisted run, and we accept it.
 - Any change to physics behaviour invalidates old replays. Challenges carry `game_version`, so
   verification can say why it failed.
+- Fuel boxes are part of the simulation (collected inside `RunSession.step`) and depend only on
+  the seed, so runs that take them replay exactly.

@@ -56,6 +56,8 @@ _REASON_TITLES: dict[EndReason, str] = {
 }
 
 _MARGIN = 16
+_REFUEL_FLASH_S = 1.2
+"""How long the energy meter glows after a fuel box."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,20 +133,34 @@ def _draw_stats_card(
 
     y += 46
     frac = session.vehicle.energy_fraction
-    draw_label(surface, fonts.label, "Energy", (x, y))
+    color = theme.energy_color(frac)
+    heading = draw_label(surface, fonts.label, "Energy", (x, y))
+    refuelled = session.last_refuel_time
+    if refuelled is not None and session.time - refuelled < _REFUEL_FLASH_S:
+        color = theme.lerp_color(theme.TEXT, color, (session.time - refuelled) / _REFUEL_FLASH_S)
+        draw_text(surface, fonts.label, "+ FUEL", (heading.right + 10, y), theme.OK)
+    elif session.result is None:
+        ahead = session.fuel.next_after(session.vehicle.position[0]).x - session.vehicle.position[0]
+        draw_text(
+            surface,
+            fonts.label,
+            f"fuel in {ahead:.0f} m",
+            (heading.right + 10, y),
+            theme.TEXT_FAINT,
+        )
     draw_text(
         surface,
         fonts.label,
         f"{frac * 100:.0f}%",
         (rect.right - 18, y),
-        theme.energy_color(frac),
+        color,
         anchor="topright",
     )
     draw_meter(
         surface,
         pygame.Rect(x, y + 17, rect.width - 36, 10),
         frac,
-        theme.energy_color(frac),
+        color,
         segments=10,
     )
 
