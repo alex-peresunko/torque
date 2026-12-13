@@ -8,8 +8,10 @@ from collections.abc import Callable
 
 import pygame
 
+from torque.domain.daily import daily_seed, today
 from torque.domain.design import VehicleDesign
 from torque.domain.persistence import PersistenceError
+from torque.domain.sharing import Challenge, SharingError, decode_any, encode_design
 from torque.domain.validation import Severity, has_errors
 from torque.game.editor import LEFT, BuildEditor, Tool
 from torque.game.render import prims
@@ -17,6 +19,7 @@ from torque.game.render.camera import Camera
 from torque.game.render.draw import draw_design, draw_ground
 from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.ui import theme
+from torque.game.ui.clipboard import copy_text, paste_text
 from torque.game.ui.icons import draw_tool_icon
 from torque.game.ui.widgets import (
     Button,
@@ -33,6 +36,8 @@ from torque.game.ui.widgets import (
     keycap_width,
     wrap_text,
 )
+from torque.physics.replay import verify
+from torque.physics.session import InvalidDesignError
 
 TOOLBAR_W = 210
 PANEL_W = 300
@@ -65,6 +70,9 @@ class BuildScene(Scene):
         self._fit_ppm = 1.0
         self.editor = BuildEditor(design, ctx.config.rules, ctx.catalog)
         self.seed = random.randrange(1, 100_000)
+        self.challenge: Challenge | None = None
+        """A friend's run to beat; it is raced as a ghost on its own track."""
+        self.challenge_verified = False
         self.modal: Modal | None = None
         self.status: tuple[str, theme.Color] | None = None
         self.tool_buttons: dict[Tool, Button] = {}
@@ -133,12 +141,14 @@ class BuildScene(Scene):
             ("Load", "^O", self._open_load),
             ("Save", "^S", self._open_save),
             ("Undo", "^Z", self.editor.undo),
+            ("Share", "^C", self._copy_vehicle),
+            ("Paste", "^V", self._paste),
         ]
         half = (w - 6) // 2
         for i, (label, hint, action) in enumerate(actions):
             rect = pygame.Rect(x + (i % 2) * (half + 6), y + (i // 2) * 36, half, 32)
             self.buttons.append(Button(rect, label, action, hotkey_hint=hint))
-        y += 72
+        y += -(-len(actions) // 2) * 36
         self.snap_button = Button(
             pygame.Rect(x, y, w, 32), "Grid snap", self._toggle_snap, hotkey_hint="G"
         )
@@ -218,12 +228,89 @@ class BuildScene(Scene):
         self._say(f"Loaded {design.name}.", theme.OK)
         self.ctx.audio.play("confirm")
 
+    def _copy_vehicle(self) -> None:
+        if copy_text(encode_design(self.editor.design)):
+            self._say("Vehicle code copied: paste it to a friend.", theme.OK)
+            self.ctx.audio.play("confirm")
+        else:
+            self._say("Could not use the clipboard.", theme.ERROR)
+            self.ctx.audio.play("error")
+
+    def _paste(self) -> None:
+        text = paste_text()
+        if not text:
+            self._say("The clipboard is empty: copy a vehicle or challenge code first.", theme.WARN)
+            self.ctx.audio.play("error")
+            return
+        try:
+            item = decode_any(text)
+        except SharingError as exc:
+            message = str(exc)
+            self._say(message[:1].upper() + message[1:], theme.ERROR)
+            self.ctx.audio.play("error")
+            return
+        if isinstance(item, Challenge):
+            self.accept_challenge(item)
+        else:
+            self.import_design(item)
+
+    def import_design(self, design: VehicleDesign) -> None:
+        """Load a shared vehicle and save it, under a fresh name if the name is taken."""
+        taken = set(self.ctx.designs.list_names())
+        base, n = design.name, 2
+        while self.ctx.designs.path_for(design.name).stem in taken:
+            design = design.model_copy(update={"name": f"{base} ({n})"})
+            n += 1
+        self.editor.replace_design(design)
+        try:
+            self.ctx.designs.save(design)
+        except OSError as exc:
+            self._say(f"Imported {design.name}, but saving failed: {exc}", theme.WARN)
+        else:
+            self._say(f"Imported {design.name}.", theme.OK)
+        self.ctx.audio.play("confirm")
+
+    def accept_challenge(self, challenge: Challenge) -> None:
+        """Race a friend's run: switch to its track and check its distance by replaying it."""
+        try:
+            self.challenge_verified = verify(challenge, self.ctx.config, self.ctx.catalog)
+        except InvalidDesignError:
+            self._say("Their vehicle breaks the rules of this version of the game.", theme.ERROR)
+            self.ctx.audio.play("error")
+            return
+        self.seed = challenge.seed
+        self.challenge = challenge
+        who = challenge.nickname or "A friend"
+        note = "" if self.challenge_verified else " (could not verify it)"
+        self._say(
+            f"{who} reached {challenge.distance_m:.1f} m on track {challenge.seed}{note}. Beat it!",
+            theme.OK if self.challenge_verified else theme.WARN,
+        )
+        self.ctx.audio.play("confirm")
+
+    def _take_their_vehicle(self) -> None:
+        if self.challenge is not None:
+            self.import_design(self.challenge.design.model_copy(deep=True))
+
+    def _drop_challenge(self) -> None:
+        if self.challenge is not None:
+            self.challenge = None
+            self._say("Challenge dropped.")
+            self.ctx.audio.play("remove")
+
+    def _set_seed(self, seed: int) -> None:
+        self.seed = seed
+        if self.challenge is not None and self.challenge.seed != seed:
+            self.challenge = None
+            self._say("Challenge dropped: it is raced on its own track.")
+
     def _run(self) -> None:
         if has_errors(self.editor.issues):
             self._say("Fix the errors listed on the right first.", theme.ERROR)
             self.ctx.audio.play("error")
             return
-        self.nav.open_run(self.editor.design, self.seed)
+        challenge = self.challenge if self.challenge and self.challenge.seed == self.seed else None
+        self.nav.open_run(self.editor.design, self.seed, challenge)
 
     def _say(self, text: str, color: theme.Color = theme.TEXT) -> None:
         self.status = (text, color)
@@ -290,6 +377,8 @@ class BuildScene(Scene):
                 pygame.K_s: self._open_save,
                 pygame.K_o: self._open_load,
                 pygame.K_n: self._new,
+                pygame.K_c: self._copy_vehicle,
+                pygame.K_v: self._paste,
             }
             if key in ctrl_actions:
                 ctrl_actions[key]()
@@ -308,11 +397,18 @@ class BuildScene(Scene):
         elif key == pygame.K_g:
             self._toggle_snap()
         elif key == pygame.K_LEFTBRACKET:
-            self.seed = max(1, self.seed - 1)
+            self._set_seed(max(1, self.seed - 1))
         elif key == pygame.K_RIGHTBRACKET:
-            self.seed += 1
+            self._set_seed(self.seed + 1)
         elif key == pygame.K_r:
-            self.seed = random.randrange(1, 100_000)
+            self._set_seed(random.randrange(1, 100_000))
+        elif key == pygame.K_d:
+            self._set_seed(daily_seed(today()))
+            self._say(f"Daily challenge track for {today().isoformat()}.", theme.OK)
+        elif key == pygame.K_i:
+            self._take_their_vehicle()
+        elif key == pygame.K_x:
+            self._drop_challenge()
         elif key == pygame.K_ESCAPE:
             self.nav.quit()
 
@@ -500,18 +596,21 @@ class BuildScene(Scene):
             y += 22
         y = self._divider(surface, x, y + 6, inner)
 
+        daily = self.seed == daily_seed(today())
         draw_label(surface, fonts.label, "Track seed", (x, y))
-        draw_text(surface, fonts.large, str(self.seed), (x, y + 14), theme.ACCENT)
-        hint_x = right - (
-            keycap_width(fonts.label, "[")
-            + keycap_width(fonts.label, "]")
-            + keycap_width(fonts.label, "R")
-            + 8
-        )
-        for key in ("[", "]", "R"):
-            cap = draw_keycap(surface, fonts.label, key, (hint_x, y + 17))
-            hint_x = cap.right + 4
-        y += 46
+        seed_text = draw_text(surface, fonts.large, str(self.seed), (x, y + 14), theme.ACCENT)
+        if daily:
+            draw_pill(
+                surface,
+                fonts.label,
+                "DAILY",
+                (seed_text.right + 30, seed_text.centery),
+                theme.OK,
+                text_color=theme.PANEL,
+            )
+        y = self._draw_keycaps(surface, ("[", "]", "R", "D"), right, y + 17) + 29
+        if self.challenge is not None:
+            y = self._draw_challenge(surface, self.challenge, x, y, right)
         best = self.ctx.scores.best(design.name, self.seed)
         best_text = f"{best.distance_m:.1f} m" if best else "no runs yet"
         draw_text(surface, fonts.normal, "Best on this track", (x, y), theme.TEXT_DIM)
@@ -534,6 +633,29 @@ class BuildScene(Scene):
             y += 6
 
         self._draw_tool_card(surface, pygame.Rect(x - 6, self.height - 206, inner + 12, 190))
+
+    def _draw_keycaps(
+        self, surface: pygame.Surface, keys: tuple[str, ...], right: int, y: int
+    ) -> int:
+        """Right-aligned row of key caps; returns ``y``."""
+        font = self.ctx.fonts.label
+        x = right - sum(keycap_width(font, k) + 4 for k in keys) + 4
+        for key in keys:
+            x = draw_keycap(surface, font, key, (x, y)).right + 4
+        return y
+
+    def _draw_challenge(
+        self, surface: pygame.Surface, challenge: Challenge, x: int, y: int, right: int
+    ) -> int:
+        fonts = self.ctx.fonts
+        draw_label(surface, fonts.label, "Challenge", (x, y), theme.OK)
+        self._draw_keycaps(surface, ("I", "X"), right, y - 3)
+        who = challenge.nickname or "a friend"
+        draw_text(surface, fonts.bold, f"{who}  {challenge.distance_m:.1f} m", (x, y + 16))
+        verified = self.challenge_verified
+        mark, color = ("verified", theme.OK) if verified else ("unverified", theme.WARN)
+        draw_text(surface, fonts.small, mark, (right, y + 18), color, anchor="topright")
+        return y + 44
 
     def _divider(self, surface: pygame.Surface, x: int, y: int, width: int) -> int:
         pygame.draw.line(surface, theme.PANEL_EDGE, (x, y), (x + width, y))

@@ -16,13 +16,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from torque.domain.design import VehicleDesign
 from torque.domain.inputs import InputEvent
+from torque.domain.persistence import NICKNAME_MAX
 
 VEHICLE_PREFIX = "TQV1:"
 CHALLENGE_PREFIX = "TQC1:"
 MAX_CODE_CHARS = 200_000
 MAX_JSON_BYTES = 256 * 1024
 """Decompressed size cap, so a crafted code cannot exhaust memory."""
-NICKNAME_MAX = 24
 
 
 class SharingError(ValueError):
@@ -73,7 +73,12 @@ def decode_any(code: str) -> VehicleDesign | Challenge:
     stripped = code.strip()
     if stripped.startswith(CHALLENGE_PREFIX):
         return decode_challenge(stripped)
-    return decode_design(stripped)
+    if stripped.startswith(VEHICLE_PREFIX):
+        return decode_design(stripped)
+    raise SharingError(
+        f"not a Torque code (vehicles start with {VEHICLE_PREFIX}, challenges with "
+        f"{CHALLENGE_PREFIX})"
+    )
 
 
 def _pack(text: str) -> str:

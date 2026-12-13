@@ -7,7 +7,9 @@ from torque.config import GameRules
 from torque.domain.persistence import (
     DesignRepository,
     PersistenceError,
+    ProfileRepository,
     ScoreRepository,
+    clean_nickname,
     default_data_dir,
     load_builtin_designs,
     load_design_file,
@@ -71,3 +73,24 @@ def test_safe_name_and_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     assert default_data_dir() == tmp_path
     monkeypatch.delenv("TORQUE_HOME")
     assert default_data_dir().name == ".torque"
+
+
+def test_profile_is_created_once_and_keeps_its_token(tmp_path: Path) -> None:
+    path = tmp_path / "profile.json"
+    first = ProfileRepository(path)
+    assert first.profile.nickname == ""
+    assert len(first.profile.token) >= 24
+    assert first.set_nickname("  Alice  the <b>Great</b>!! ") == "Alice the bGreatb"
+    again = ProfileRepository(path)
+    assert again.profile == first.profile
+
+
+def test_nickname_is_trimmed_to_length() -> None:
+    assert len(clean_nickname("x" * 100)) == 24
+    assert clean_nickname("   ") == ""
+
+
+def test_broken_profile_starts_fresh(tmp_path: Path) -> None:
+    path = tmp_path / "profile.json"
+    path.write_text("{oops", encoding="utf-8")
+    assert ProfileRepository(path).profile.nickname == ""

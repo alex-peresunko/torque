@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import pygame
 
 from torque.game.render import prims
@@ -56,16 +58,31 @@ _REASON_TITLES: dict[EndReason, str] = {
 _MARGIN = 16
 
 
+@dataclass(frozen=True, slots=True)
+class Rival:
+    """The run being raced: who, how far they got, and how far their ghost is right now."""
+
+    name: str
+    target_m: float
+    ghost_m: float | None = None
+
+
 def draw_hud(
     surface: pygame.Surface,
     fonts: theme.Fonts,
     session: RunSession,
     best_m: float | None,
     zone: Zone | None = None,
+    *,
+    rival: Rival | None = None,
 ) -> None:
     _draw_stats_card(surface, fonts, session, best_m, zone)
     _draw_badges(surface, fonts, session)
-    if best_m is not None and best_m > 0:
+    if rival is not None:
+        _draw_progress(surface, fonts, session.distance, rival.target_m, rival.name)
+        if rival.ghost_m is not None and session.result is None:
+            _draw_gap(surface, fonts, session.distance - rival.ghost_m, rival.name)
+    elif best_m is not None and best_m > 0:
         _draw_progress(surface, fonts, session.distance, best_m)
     if session.result is None:
         _draw_hint_bar(surface, fonts, session)
@@ -198,7 +215,11 @@ def _place_pill(
 
 
 def _draw_progress(
-    surface: pygame.Surface, fonts: theme.Fonts, distance: float, best_m: float
+    surface: pygame.Surface,
+    fonts: theme.Fonts,
+    distance: float,
+    best_m: float,
+    label: str = "Best",
 ) -> None:
     width = 320
     track = pygame.Rect(0, 0, width, 8)
@@ -211,7 +232,8 @@ def _draw_progress(
     )
     bx = track.x + track.width * best_m / scale
     pygame.draw.line(surface, theme.TEXT, (bx, track.y - 5), (bx, track.bottom + 4), 2)
-    draw_label(surface, fonts.label, "Best", (bx - 12, track.y - 19), theme.TEXT)
+    label_w = sum(fonts.label.size(ch)[0] + 1 for ch in label.upper())
+    draw_label(surface, fonts.label, label, (bx - label_w / 2, track.y - 19), theme.TEXT)
     draw_text(
         surface,
         fonts.label,
@@ -220,6 +242,30 @@ def _draw_progress(
         theme.TEXT,
         anchor="midtop",
     )
+
+
+def _draw_gap(surface: pygame.Surface, fonts: theme.Fonts, gap_m: float, name: str) -> None:
+    ahead = gap_m >= 0
+    text = f"{abs(gap_m):.1f} m {'ahead of' if ahead else 'behind'} {name}"
+    draw_pill(
+        surface,
+        fonts.label,
+        text,
+        (surface.get_width() // 2, _MARGIN + 66),
+        theme.OK if ahead else theme.WARN,
+        text_color=theme.PANEL,
+        pad=(12, 5),
+    )
+
+
+def draw_toast(surface: pygame.Surface, fonts: theme.Fonts, text: str, color: theme.Color) -> None:
+    """A short message near the bottom of the screen."""
+    font = fonts.normal
+    pill = pygame.Rect(0, 0, font.size(text)[0] + 40, 34)
+    pill.midbottom = (surface.get_width() // 2, surface.get_height() - 24)
+    draw_panel(surface, pill, 235, radius=17)
+    prims.circle(surface, (pill.x + 18, pill.centery), 4, color)
+    draw_text(surface, font, text, (pill.x + 30, pill.centery), theme.TEXT, anchor="midleft")
 
 
 def _draw_hint_bar(surface: pygame.Surface, fonts: theme.Fonts, session: RunSession) -> None:
@@ -264,16 +310,18 @@ def draw_zone_banner(surface: pygame.Surface, fonts: theme.Fonts, zone: Zone, ag
 
 
 def results_card(surface_size: tuple[int, int]) -> pygame.Rect:
-    rect = pygame.Rect(0, 0, 420, 316)
+    rect = pygame.Rect(0, 0, 460, 346)
     rect.center = (surface_size[0] // 2, surface_size[1] // 2)
     return rect
 
 
-def results_buttons(card: pygame.Rect) -> tuple[pygame.Rect, pygame.Rect]:
-    w = (card.width - 24 * 2 - 12) // 2
+def results_buttons(card: pygame.Rect) -> tuple[pygame.Rect, pygame.Rect, pygame.Rect]:
+    """Retry, Share and Build, side by side along the bottom of the card."""
+    w = (card.width - 24 * 2 - 12 * 2) // 3
     retry = pygame.Rect(card.x + 24, card.bottom - 24 - 46, w, 46)
-    build = pygame.Rect(retry.right + 12, retry.y, w, 46)
-    return retry, build
+    share = pygame.Rect(retry.right + 12, retry.y, w, 46)
+    build = pygame.Rect(share.right + 12, retry.y, w, 46)
+    return retry, share, build
 
 
 def frozen_backdrop(surface: pygame.Surface) -> pygame.Surface:
@@ -293,6 +341,7 @@ def draw_results(
     new_best: bool,
     best_m: float | None,
     buttons: list[Button],
+    rival: Rival | None = None,
 ) -> None:
     card = results_card(surface.get_size())
     draw_panel(surface, card, 245, radius=16)
@@ -346,6 +395,13 @@ def draw_results(
         draw_text(
             surface, fonts.bold, f"Best  {best_m:.1f} m", (cx, badge_y), theme.TEXT, center=True
         )
+    if rival is not None:
+        gap = result.distance_m - rival.target_m
+        if gap > 0:
+            text, color = f"You beat {rival.name} by {gap:.1f} m!", theme.OK
+        else:
+            text, color = f"{rival.name} is {-gap:.1f} m ahead", theme.WARN
+        draw_text(surface, fonts.bold, text, (cx, badge_y + 30), color, center=True)
 
     for button in buttons:
         button.draw(surface, fonts)

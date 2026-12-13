@@ -8,6 +8,7 @@ from torque.config import Config
 from torque.domain.design import VehicleDesign
 from torque.domain.inputs import InputEvent
 from torque.domain.parts import DEFAULT_CATALOG, Catalog
+from torque.domain.sharing import Challenge
 from torque.physics.session import RunResult, RunSession
 
 MAX_REPLAY_S = 1800.0
@@ -61,3 +62,17 @@ def replay(
         session.abort()
     assert session.result is not None
     return session.result
+
+
+VERIFY_TOLERANCE_M = 0.5
+VERIFY_TOLERANCE_FRACTION = 0.01
+"""Replays on another OS or CPU may drift a little (floating point), so allow some slack."""
+
+
+def verify(challenge: Challenge, config: Config, catalog: Catalog = DEFAULT_CATALOG) -> bool:
+    """Replay a challenge and check it really reaches the distance it claims.
+
+    Raises :class:`~torque.physics.session.InvalidDesignError` if its vehicle breaks the rules."""
+    result = replay(challenge.design, challenge.seed, challenge.inputs, config, catalog)
+    slack = max(VERIFY_TOLERANCE_M, VERIFY_TOLERANCE_FRACTION * challenge.distance_m)
+    return abs(result.distance_m - challenge.distance_m) <= slack

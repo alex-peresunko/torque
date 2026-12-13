@@ -11,7 +11,8 @@ import pygame
 from torque.config import Config
 from torque.domain.design import VehicleDesign
 from torque.domain.parts import Catalog
-from torque.domain.persistence import DesignRepository, ScoreRepository
+from torque.domain.persistence import DesignRepository, ProfileRepository, ScoreRepository
+from torque.domain.sharing import Challenge
 from torque.game.audio.mixer import Audio
 from torque.game.ui.theme import Fonts
 
@@ -25,12 +26,15 @@ class GameContext:
     scores: ScoreRepository
     builtin_designs: tuple[VehicleDesign, ...]
     audio: Audio
+    profile: ProfileRepository
 
 
 class Navigator(Protocol):
     def open_build(self) -> None: ...
 
-    def open_run(self, design: VehicleDesign, seed: int) -> None: ...
+    def open_run(
+        self, design: VehicleDesign, seed: int, challenge: Challenge | None = None
+    ) -> None: ...
 
     def quit(self) -> None: ...
 

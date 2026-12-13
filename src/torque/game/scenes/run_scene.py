@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pygame
 
+from torque import __version__
 from torque.domain.design import VehicleDesign
+from torque.domain.sharing import Challenge, encode_challenge
 from torque.game.audio.run_sounds import RunSounds
 from torque.game.render import prims
 from torque.game.render.backdrop import Backdrop
@@ -16,36 +18,56 @@ from torque.game.render.draw import (
     draw_zone_signs,
 )
 from torque.game.render.hud import (
+    Rival,
     draw_hud,
     draw_results,
+    draw_toast,
     draw_zone_banner,
     frozen_backdrop,
     results_buttons,
     results_card,
 )
 from torque.game.scenes.base import GameContext, Navigator, Scene
-from torque.game.ui.widgets import Button
-from torque.physics.session import FixedStepper, RunSession, ThrottleMode
+from torque.game.ui import theme
+from torque.game.ui.clipboard import copy_text
+from torque.game.ui.widgets import Button, TextPrompt, draw_pill
+from torque.physics.replay import ReplayDriver
+from torque.physics.session import FixedStepper, InvalidDesignError, RunSession, ThrottleMode
 
 _LOOK_AHEAD_M = 3.0
 _VIEW_MARGIN = 0.3
 """The driver never gets closer to a screen edge than this fraction of the half-view."""
+_GHOST_ALPHA = 105
+_TOAST_S = 3.5
 
 
 class RunScene(Scene):
-    def __init__(self, ctx: GameContext, nav: Navigator, design: VehicleDesign, seed: int) -> None:
+    def __init__(
+        self,
+        ctx: GameContext,
+        nav: Navigator,
+        design: VehicleDesign,
+        seed: int,
+        challenge: Challenge | None = None,
+    ) -> None:
         super().__init__(ctx, nav)
         self.design = design.model_copy(deep=True)
         self.seed = seed
+        self.challenge = challenge if challenge is not None and challenge.seed == seed else None
+        self.ghost: ReplayDriver | None = None
+        self._ghost_layer: pygame.Surface | None = None
+        self.modal: TextPrompt | None = None
+        self.toast: tuple[str, theme.Color, float] | None = None
         display = ctx.config.display
         size = (display.width, display.height)
         self.backdrop = Backdrop(size, seed)
         self.camera = Camera((0, 0, *size), display.pixels_per_metre)
         self._manual = False
         self._results_bg: pygame.Surface | None = None
-        retry, build = results_buttons(results_card(size))
+        retry, share, build = results_buttons(results_card(size))
         self.result_buttons = [
             Button(retry, "Retry", self._start, hotkey_hint="R", primary=True),
+            Button(share, "Share", self.share, centered=True),
             Button(build, "Build", self.nav.open_build, centered=True),
         ]
         self._start()
@@ -57,8 +79,10 @@ class RunScene(Scene):
         backdrop.time = self.backdrop.time
         self.backdrop = backdrop
         self.camera.viewport = (0, 0, *size)
-        retry, build = results_buttons(results_card(size))
-        self.result_buttons[0].rect, self.result_buttons[1].rect = retry, build
+        for button, rect in zip(
+            self.result_buttons, results_buttons(results_card(size)), strict=True
+        ):
+            button.rect = rect
         self._results_bg = None  # re-captured at the new size
 
     def _start(self) -> None:
@@ -67,6 +91,13 @@ class RunScene(Scene):
         self.sounds = RunSounds(self.ctx.audio, self.session)
         if self._manual:
             self.session.toggle_throttle_mode()
+        self.ghost = None
+        if self.challenge is not None:
+            c = self.challenge
+            try:
+                self.ghost = ReplayDriver(c.design, c.seed, c.inputs, cfg, self.ctx.catalog)
+            except InvalidDesignError:
+                self.ghost = None  # their vehicle is not valid in this version: race the number
         self.stepper = FixedStepper(cfg.physics.dt, cfg.physics.max_substeps)
         x, y = self.session.vehicle.position
         self.camera.cx, self.camera.cy = x + _LOOK_AHEAD_M, y
@@ -82,6 +113,9 @@ class RunScene(Scene):
     # ---- events --------------------------------------------------------------------------
 
     def handle_event(self, event: pygame.event.Event) -> None:
+        if self.modal is not None:
+            self.modal.handle_event(event)
+            return
         if self.session.is_over and event.type == pygame.MOUSEBUTTONDOWN:
             for button in self.result_buttons:
                 if button.handle_event(event):
@@ -98,6 +132,8 @@ class RunScene(Scene):
                 self.session.toggle_actuators()
             elif event.key == pygame.K_v:
                 self.ctx.audio.toggle_mute()
+            elif event.key == pygame.K_c and self.session.is_over:
+                self.share()
         elif event.type == pygame.MOUSEWHEEL:
             self.camera.zoom(1.1**event.y)
 
@@ -109,8 +145,15 @@ class RunScene(Scene):
         self.session.set_thrust(bool(keys[pygame.K_SPACE]))
 
         self.backdrop.update(dt)
+        if self.toast is not None:
+            text, color, age = self.toast
+            self.toast = (text, color, age + dt) if age + dt < _TOAST_S else None
+        if self.modal is not None:
+            return  # the run is over while the nickname prompt is open; nothing to simulate
         for _ in range(self.stepper.consume(dt)):
             self.session.step()
+            if self.ghost is not None and not self.session.is_over:
+                self.ghost.step()
 
         x, y = self.session.vehicle.position
         self.camera.follow((x + _LOOK_AHEAD_M, y + 0.5), dt, velocity=self.session.vehicle.velocity)
@@ -144,7 +187,8 @@ class RunScene(Scene):
             if result is not None:
                 self._results_bg = frozen_backdrop(surface)
                 surface.blit(self._results_bg, (0, 0))
-        draw_hud(surface, fonts, self.session, self.best_m, self.zone)
+        rival = self._rival()
+        draw_hud(surface, fonts, self.session, self.best_m, self.zone, rival=rival)
         if result is None:
             draw_zone_banner(surface, fonts, self.zone, self.zone_age)
         if result is not None:
@@ -155,7 +199,12 @@ class RunScene(Scene):
                 new_best=self.new_best,
                 best_m=self.best_m,
                 buttons=self.result_buttons,
+                rival=rival,
             )
+        if self.toast is not None:
+            draw_toast(surface, fonts, self.toast[0], self.toast[1])
+        if self.modal is not None:
+            self.modal.draw(surface, fonts)
 
     def _draw_world(self, surface: pygame.Surface) -> None:
         terrain = self.session.terrain
@@ -165,5 +214,71 @@ class RunScene(Scene):
         draw_distance_markers(
             surface, self.camera, terrain, self.ctx.fonts, self.start_x, best_m=self.best_m
         )
+        if self.ghost is not None:
+            self._draw_ghost(surface)
         draw_vehicle(surface, self.camera, self.session.vehicle, terrain.generator.height)
         surface.blit(prims.vignette(surface.get_size()), (0, 0))
+
+    def _draw_ghost(self, surface: pygame.Surface) -> None:
+        assert self.ghost is not None and self.challenge is not None
+        if self._ghost_layer is None or self._ghost_layer.get_size() != surface.get_size():
+            self._ghost_layer = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+        layer = self._ghost_layer
+        layer.fill((0, 0, 0, 0))
+        vehicle = self.ghost.session.vehicle
+        draw_vehicle(layer, self.camera, vehicle)
+        layer.set_alpha(_GHOST_ALPHA)
+        surface.blit(layer, (0, 0))
+        x, y = vehicle.position
+        sx, sy = self.camera.world_to_screen(x, y + 1.2)
+        name = self.challenge.nickname or "ghost"
+        draw_pill(surface, self.ctx.fonts.label, name, (sx, sy), theme.PANEL, alpha=150)
+
+    def _rival(self) -> Rival | None:
+        if self.challenge is None:
+            return None
+        ghost_m = self.ghost.session.distance if self.ghost is not None else None
+        name = self.challenge.nickname or "rival"
+        return Rival(name, self.challenge.distance_m, ghost_m)
+
+    # ---- sharing -------------------------------------------------------------------------
+
+    def share(self) -> None:
+        """Copy this run as a challenge code; asks for a nickname the first time."""
+        if self.session.result is None:
+            return
+        if not self.ctx.profile.profile.nickname:
+            self.modal = TextPrompt("Your nickname, shown to friends:", "", self._nickname_done, 24)
+            return
+        copied = copy_text(encode_challenge(self.make_challenge()))
+        if copied:
+            self._toast("Challenge copied: paste it to a friend.", theme.OK)
+            self.ctx.audio.play("confirm")
+        else:
+            self._toast("Could not use the clipboard.", theme.ERROR)
+            self.ctx.audio.play("error")
+
+    def make_challenge(self) -> Challenge:
+        result = self.session.result
+        assert result is not None, "only finished runs are shared"
+        return Challenge(
+            design=self.design,
+            seed=self.seed,
+            nickname=self.ctx.profile.profile.nickname,
+            distance_m=result.distance_m,
+            time_s=result.time_s,
+            inputs=list(self.session.inputs),
+            game_version=__version__,
+        )
+
+    def _nickname_done(self, name: str | None) -> None:
+        self.modal = None
+        if name is None:
+            return
+        if not self.ctx.profile.set_nickname(name):
+            self._toast("A nickname needs at least one letter or digit.", theme.WARN)
+            return
+        self.share()
+
+    def _toast(self, text: str, color: theme.Color) -> None:
+        self.toast = (text, color, 0.0)

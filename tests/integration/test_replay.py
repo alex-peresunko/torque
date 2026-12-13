@@ -1,6 +1,7 @@
 from tests.factories import make_buggy
 from torque.config import Config
-from torque.physics.replay import ReplayDriver, replay
+from torque.domain.sharing import Challenge, decode_challenge, encode_challenge
+from torque.physics.replay import ReplayDriver, replay, verify
 from torque.physics.session import RunSession
 
 CFG = Config()
@@ -60,3 +61,26 @@ def test_empty_log_is_an_auto_throttle_run() -> None:
 def test_replay_stops_at_the_time_cap() -> None:
     result = replay(make_buggy(), SEED, [], CFG, max_time_s=2.0)
     assert result.time_s <= 2.0 + 1e-9
+
+
+def _challenge(session: RunSession, distance: float | None = None) -> Challenge:
+    assert session.result is not None
+    return Challenge(
+        design=make_buggy(),
+        seed=SEED,
+        distance_m=session.result.distance_m if distance is None else distance,
+        time_s=session.result.time_s,
+        inputs=session.inputs,
+    )
+
+
+def test_verify_accepts_an_honest_challenge_and_rejects_an_inflated_one() -> None:
+    live = _scripted_run()
+    assert verify(_challenge(live), CFG)
+    assert not verify(_challenge(live, distance=live.distance + 25.0), CFG)
+
+
+def test_challenge_inputs_survive_a_share_code() -> None:
+    live = _scripted_run()
+    shared = decode_challenge(encode_challenge(_challenge(live)))
+    assert replay(shared.design, shared.seed, shared.inputs, CFG) == live.result

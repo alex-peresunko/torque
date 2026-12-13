@@ -40,6 +40,9 @@ Designs and best scores are saved under `~/.torque/`. Set `TORQUE_HOME` to use a
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+S` / `Ctrl+O` / `Ctrl+N` | Save / load / new design |
 | `[` `]` / `R` | Change / randomise the terrain seed |
+| `D` | Today's daily track (the same seed for everyone) |
+| `Ctrl+C` / `Ctrl+V` | Copy this vehicle as a share code / paste a vehicle or challenge code |
+| `I` / `X` | With a challenge pasted: take their vehicle / drop the challenge |
 | `V` | Sound on / off (also in run mode) |
 | `Enter` / `Space` | Run (only when there are no errors in the side panel) |
 
@@ -57,6 +60,7 @@ Rules:
 | `Space` (hold) | Fire every thruster |
 | `W` | Extend every piston and swing every hinge, or bring them back |
 | `R` | Restart the same run |
+| `C` / Share | After a run: copy it as a challenge code |
 | `Esc` / `B` | Back to build |
 | Mouse wheel | Zoom |
 
@@ -84,6 +88,21 @@ banner:
 The first five hard zones come in the order above. After that they are drawn at random and
 keep growing in size and density. The starter buggy usually ends in its first Canyon (about
 300 m); a well-built vehicle can go much further before its battery runs out.
+
+## Playing with friends
+
+- **Share a vehicle.** Press `Ctrl+C` in build mode, then send the `TQV1:…` code in any chat.
+  Your friend presses `Ctrl+V` to load and save it.
+- **Challenge a friend.** After a run, press **Share** (or `C`). The first time, the game asks
+  for a nickname. It copies a `TQC1:…` code holding your vehicle, the track seed and every input
+  you gave. When your friend pastes it, the game:
+  - switches to your track;
+  - replays your run to check the distance (marked *verified*);
+  - shows your vehicle as a ghost during their run, with a live gap.
+- **Daily track.** Press `D` so everyone races the same course today.
+
+Replays are exact on the same version of the game. Across operating systems, floating point may
+drift slightly, so a result counts as verified within 1% (at least 0.5 m).
 
 ## Development
 

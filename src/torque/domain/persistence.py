@@ -1,9 +1,10 @@
-"""JSON persistence for designs and best scores (ADR 0005)."""
+"""JSON persistence for designs, best scores and the player profile (ADR 0005)."""
 
 from __future__ import annotations
 
 import os
 import re
+import secrets
 from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
@@ -132,3 +133,49 @@ class ScoreRepository:
         tmp = self._path.with_suffix(".json.tmp")
         tmp.write_text(self._data.model_dump_json(indent=2), encoding="utf-8")
         tmp.replace(self._path)
+
+
+NICKNAME_MAX = 24
+_NICKNAME = re.compile(r"[^\w\- .]+")
+
+
+def clean_nickname(name: str) -> str:
+    """Letters, digits, ``_ - .`` and single spaces, at most :data:`NICKNAME_MAX` long."""
+    cleaned = " ".join(_NICKNAME.sub("", name).split())
+    return cleaned[:NICKNAME_MAX].strip()
+
+
+class Profile(BaseModel):
+    """Who is playing: the name on shared results and the secret that proves it online."""
+
+    nickname: str = ""
+    token: str = Field(default_factory=lambda: secrets.token_urlsafe(24))
+    auto_submit: bool = True
+    """Send new personal bests to the online leaderboard."""
+
+
+class ProfileRepository:
+    """The local player's :class:`Profile`, stored in one JSON file (created on first use)."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self.profile = self._read()
+
+    def set_nickname(self, name: str) -> str:
+        self.profile = self.profile.model_copy(update={"nickname": clean_nickname(name)})
+        self.save()
+        return self.profile.nickname
+
+    def save(self) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._path.with_suffix(".json.tmp")
+        tmp.write_text(self.profile.model_dump_json(indent=2), encoding="utf-8")
+        tmp.replace(self._path)
+
+    def _read(self) -> Profile:
+        if not self._path.exists():
+            return Profile()
+        try:
+            return Profile.model_validate_json(self._path.read_text(encoding="utf-8"))
+        except OSError, ValidationError:
+            return Profile()  # a broken profile is not worth refusing to start over

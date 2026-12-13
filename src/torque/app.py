@@ -9,10 +9,12 @@ from torque.domain.design import VehicleDesign
 from torque.domain.parts import DEFAULT_CATALOG, Catalog
 from torque.domain.persistence import (
     DesignRepository,
+    ProfileRepository,
     ScoreRepository,
     default_data_dir,
     load_builtin_designs,
 )
+from torque.domain.sharing import Challenge
 from torque.game.audio import synth
 from torque.game.audio.mixer import Audio
 from torque.game.scenes.base import GameContext, Scene
@@ -43,6 +45,7 @@ class App:
             scores=ScoreRepository(data_dir / "scores.json"),
             builtin_designs=builtin,
             audio=Audio(self.config.audio),
+            profile=ProfileRepository(data_dir / "profile.json"),
         )
         first = builtin[0].model_copy(deep=True) if builtin else VehicleDesign()
         self.build_scene = BuildScene(self.ctx, self, first)
@@ -56,8 +59,10 @@ class App:
         self.scene.resize(self.screen.get_size())
         self.scene.on_enter()
 
-    def open_run(self, design: VehicleDesign, seed: int) -> None:
-        self.scene = RunScene(self.ctx, self, design, seed)
+    def open_run(
+        self, design: VehicleDesign, seed: int, challenge: Challenge | None = None
+    ) -> None:
+        self.scene = RunScene(self.ctx, self, design, seed, challenge)
         self.scene.resize(self.screen.get_size())
         self.scene.on_enter()
 
