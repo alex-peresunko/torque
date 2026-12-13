@@ -1,0 +1,70 @@
+from pathlib import Path
+
+import pytest
+
+from tests.factories import make_buggy
+from torque.domain.persistence import (
+    DesignRepository,
+    PersistenceError,
+    ScoreRepository,
+    default_data_dir,
+    load_design_file,
+    safe_name,
+)
+
+ASSETS = Path(__file__).parents[3] / "assets" / "designs"
+
+
+def test_design_round_trip(tmp_path: Path) -> None:
+    repo = DesignRepository(tmp_path)
+    design = make_buggy(name="My Buggy!")
+    path = repo.save(design)
+    assert path.name == "My_Buggy.json"
+    assert repo.list_names() == ["My_Buggy"]
+    assert repo.load("My Buggy!") == design
+    repo.delete("My Buggy!")
+    assert repo.list_names() == []
+
+
+def test_list_names_on_missing_dir(tmp_path: Path) -> None:
+    assert DesignRepository(tmp_path / "nope").list_names() == []
+
+
+def test_corrupt_design_raises(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json")
+    with pytest.raises(PersistenceError):
+        load_design_file(bad)
+
+
+def test_shipped_starter_design_loads() -> None:
+    design = load_design_file(ASSETS / "starter_buggy.json")
+    assert design.core() is not None
+
+
+def test_scores_keep_only_best_and_persist(tmp_path: Path) -> None:
+    path = tmp_path / "scores.json"
+    scores = ScoreRepository(path)
+    assert scores.record("buggy", 7, 50.0, 10.0) is True
+    assert scores.record("buggy", 7, 40.0, 10.0) is False
+    assert scores.record("buggy", 8, 10.0, 3.0) is True
+    reloaded = ScoreRepository(path)
+    best = reloaded.best("buggy", 7)
+    assert best is not None and best.distance_m == 50.0
+    assert reloaded.best("other", 7) is None
+
+
+def test_corrupt_scores_raise(tmp_path: Path) -> None:
+    path = tmp_path / "scores.json"
+    path.write_text("[]")
+    with pytest.raises(PersistenceError):
+        ScoreRepository(path)
+
+
+def test_safe_name_and_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    assert safe_name("  ../evil name ") == "evil_name"
+    assert safe_name("///") == "untitled"
+    monkeypatch.setenv("TORQUE_HOME", str(tmp_path))
+    assert default_data_dir() == tmp_path
+    monkeypatch.delenv("TORQUE_HOME")
+    assert default_data_dir().name == ".torque"
