@@ -43,7 +43,6 @@ Designs and best scores are saved under `~/.torque/`. Set `TORQUE_HOME` to use a
 | `D` | Today's daily track (the same seed for everyone) |
 | `Ctrl+C` / `Ctrl+V` | Copy this vehicle as a share code / paste a vehicle or challenge code |
 | `I` / `X` | With a challenge pasted: take their vehicle / drop the challenge |
-| `B` | Online leaderboard for this track (Enter races the selected run as a ghost) |
 | `V` | Sound on / off (also in run mode) |
 | `Enter` / `Space` | Run (only when there are no errors in the side panel) |
 
@@ -101,14 +100,6 @@ keep growing in size and density. The starter buggy usually ends in its first Ca
   - replays your run to check the distance (marked *verified*);
   - shows your vehicle as a ghost during their run, with a live gap.
 - **Daily track.** Press `D` so everyone races the same course today.
-- **Online leaderboard.** Each track seed has its own board.
-  - New personal bests are posted automatically, under your nickname.
-  - Press `B` in build mode to see the board for the current track; pick a run to race its
-    ghost.
-  - The server is a small Cloudflare Worker in [`server/`](server/README.md). Deploy it once,
-    then start the game with `TORQUE_LEADERBOARD_URL=https://…`, or set
-    `LeaderboardConfig.url` in `config.py`.
-  - Without a server, the board stays off.
 
 Replays are exact on the same version of the game. Across operating systems, floating point may
 drift slightly, so a result counts as verified within 1% (at least 0.5 m).

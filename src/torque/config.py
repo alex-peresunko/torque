@@ -89,17 +89,9 @@ class AudioConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class LeaderboardConfig:
-    url: str = ""
-    """Base URL of the online leaderboard (see ``server/``); empty turns it off.
-    The ``TORQUE_LEADERBOARD_URL`` environment variable overrides it."""
-
-
-@dataclass(frozen=True, slots=True)
 class Config:
     rules: GameRules = field(default_factory=GameRules)
     physics: PhysicsConfig = field(default_factory=PhysicsConfig)
     terrain: TerrainConfig = field(default_factory=TerrainConfig)
     display: DisplayConfig = field(default_factory=DisplayConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
-    leaderboard: LeaderboardConfig = field(default_factory=LeaderboardConfig)

@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import os
-
 import pygame
 
-from torque import __version__
 from torque.config import Config
 from torque.domain.design import VehicleDesign
 from torque.domain.parts import DEFAULT_CATALOG, Catalog
@@ -24,7 +21,6 @@ from torque.game.scenes.base import GameContext, Scene
 from torque.game.scenes.build_scene import BuildScene
 from torque.game.scenes.run_scene import RunScene
 from torque.game.ui.theme import Fonts
-from torque.net.leaderboard import Leaderboard, LeaderboardClient
 
 _MAX_FRAME_DT = 0.1
 
@@ -50,21 +46,11 @@ class App:
             builtin_designs=builtin,
             audio=Audio(self.config.audio),
             profile=ProfileRepository(data_dir / "profile.json"),
-            leaderboard=Leaderboard(self._leaderboard_client()),
         )
         first = builtin[0].model_copy(deep=True) if builtin else VehicleDesign()
         self.build_scene = BuildScene(self.ctx, self, first)
         self.scene: Scene = self.build_scene
         self.running = False
-
-    def _leaderboard_client(self) -> LeaderboardClient | None:
-        url = os.environ.get("TORQUE_LEADERBOARD_URL", self.config.leaderboard.url).strip()
-        if not url:
-            return None
-        try:
-            return LeaderboardClient(url, user_agent=f"torque/{__version__}")
-        except ValueError:
-            return None
 
     # ---- Navigator -----------------------------------------------------------------------
 
@@ -119,5 +105,4 @@ class App:
                 if max_frames is not None and frames >= max_frames:
                     self.running = False
         finally:
-            self.ctx.leaderboard.close()
             pygame.quit()

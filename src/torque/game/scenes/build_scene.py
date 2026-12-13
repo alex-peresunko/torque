@@ -21,7 +21,6 @@ from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.ui import theme
 from torque.game.ui.clipboard import copy_text, paste_text
 from torque.game.ui.icons import draw_tool_icon
-from torque.game.ui.leaderboard_view import LeaderboardView
 from torque.game.ui.widgets import (
     Button,
     IconPainter,
@@ -37,7 +36,6 @@ from torque.game.ui.widgets import (
     keycap_width,
     wrap_text,
 )
-from torque.net.leaderboard import BoardEntry, BoardLoaded, ChallengeLoaded
 from torque.physics.replay import verify
 from torque.physics.session import InvalidDesignError
 
@@ -50,7 +48,7 @@ _PICK_PX = 14
 _TOOLS_Y = 82
 _BUILTIN_PREFIX = "[starter] "
 
-Modal = TextPrompt | ListPicker | LeaderboardView
+Modal = TextPrompt | ListPicker
 
 
 def _ctrl(event: pygame.event.Event) -> bool:
@@ -300,59 +298,6 @@ class BuildScene(Scene):
             self._say("Challenge dropped.")
             self.ctx.audio.play("remove")
 
-    # ---- online leaderboard ----------------------------------------------------------------
-
-    def open_board(self) -> None:
-        board = self.ctx.leaderboard
-        if not board.enabled:
-            self._say("The online leaderboard is off (set TORQUE_LEADERBOARD_URL).", theme.WARN)
-            self.ctx.audio.play("error")
-            return
-        self.modal = LeaderboardView(
-            self.seed,
-            self.ctx.profile.profile.nickname,
-            on_pick=self._race_entry,
-            on_close=self._close_modal,
-            on_refresh=lambda: board.fetch_board(self.seed),
-            on_rename=self._ask_nickname,
-        )
-        board.fetch_board(self.seed)
-        self.ctx.audio.play("select", 0.7)
-
-    def _race_entry(self, entry: BoardEntry) -> None:
-        if isinstance(self.modal, LeaderboardView):
-            self.modal.busy(f"Loading {entry.nickname}'s run...")
-        self.ctx.leaderboard.fetch_challenge(self.seed, entry.nickname)
-
-    def _close_modal(self) -> None:
-        self.modal = None
-
-    def _ask_nickname(self) -> None:
-        def done(name: str | None) -> None:
-            if name is not None and not self.ctx.profile.set_nickname(name):
-                self._say("A nickname needs at least one letter or digit.", theme.WARN)
-            self.open_board()
-
-        self.modal = TextPrompt(
-            "Your nickname, shown to friends:", self.ctx.profile.profile.nickname, done, 24
-        )
-
-    def _poll_leaderboard(self) -> None:
-        view = self.modal if isinstance(self.modal, LeaderboardView) else None
-        for reply in self.ctx.leaderboard.replies():
-            if isinstance(reply, BoardLoaded) and view is not None and reply.seed == view.seed:
-                if reply.entries is not None:
-                    view.show(reply.entries)
-                else:
-                    view.fail(reply.error or "could not load the board")
-            elif isinstance(reply, ChallengeLoaded) and view is not None:
-                if reply.challenge is None:
-                    view.fail(reply.error or "could not load that run")
-                    self.ctx.audio.play("error")
-                else:
-                    self.modal = None
-                    self.accept_challenge(reply.challenge)
-
     def _set_seed(self, seed: int) -> None:
         self.seed = seed
         if self.challenge is not None and self.challenge.seed != seed:
@@ -462,15 +407,12 @@ class BuildScene(Scene):
             self._say(f"Daily challenge track for {today().isoformat()}.", theme.OK)
         elif key == pygame.K_i:
             self._take_their_vehicle()
-        elif key == pygame.K_b:
-            self.open_board()
         elif key == pygame.K_x:
             self._drop_challenge()
         elif key == pygame.K_ESCAPE:
             self.nav.quit()
 
     def update(self, dt: float) -> None:
-        self._poll_leaderboard()
         for tool, button in self.tool_buttons.items():
             button.active = tool is self.editor.tool
         self.snap_button.active = self.editor.snap
@@ -654,7 +596,21 @@ class BuildScene(Scene):
             y += 22
         y = self._divider(surface, x, y + 6, inner)
 
-        y = self._draw_track(surface, x, y, right)
+        daily = self.seed == daily_seed(today())
+        draw_label(surface, fonts.label, "Track seed", (x, y))
+        seed_text = draw_text(surface, fonts.large, str(self.seed), (x, y + 14), theme.ACCENT)
+        if daily:
+            draw_pill(
+                surface,
+                fonts.label,
+                "DAILY",
+                (seed_text.right + 30, seed_text.centery),
+                theme.OK,
+                text_color=theme.PANEL,
+            )
+        y = self._draw_keycaps(surface, ("[", "]", "R", "D"), right, y + 17) + 29
+        if self.challenge is not None:
+            y = self._draw_challenge(surface, self.challenge, x, y, right)
         best = self.ctx.scores.best(design.name, self.seed)
         best_text = f"{best.distance_m:.1f} m" if best else "no runs yet"
         draw_text(surface, fonts.normal, "Best on this track", (x, y), theme.TEXT_DIM)
@@ -677,30 +633,6 @@ class BuildScene(Scene):
             y += 6
 
         self._draw_tool_card(surface, pygame.Rect(x - 6, self.height - 206, inner + 12, 190))
-
-    def _draw_track(self, surface: pygame.Surface, x: int, y: int, right: int) -> int:
-        """Seed (with the daily tag), the online board key and the active challenge."""
-        fonts = self.ctx.fonts
-        daily = self.seed == daily_seed(today())
-        draw_label(surface, fonts.label, "Track seed", (x, y))
-        seed_text = draw_text(surface, fonts.large, str(self.seed), (x, y + 14), theme.ACCENT)
-        if daily:
-            draw_pill(
-                surface,
-                fonts.label,
-                "DAILY",
-                (seed_text.right + 30, seed_text.centery),
-                theme.OK,
-                text_color=theme.PANEL,
-            )
-        y = self._draw_keycaps(surface, ("[", "]", "R", "D"), right, y + 17) + 29
-        if self.ctx.leaderboard.enabled:
-            draw_text(surface, fonts.normal, "Online leaderboard", (x, y), theme.TEXT_DIM)
-            self._draw_keycaps(surface, ("B",), right, y)
-            y += 26
-        if self.challenge is not None:
-            y = self._draw_challenge(surface, self.challenge, x, y, right)
-        return y
 
     def _draw_keycaps(
         self, surface: pygame.Surface, keys: tuple[str, ...], right: int, y: int

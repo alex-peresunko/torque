@@ -75,11 +75,10 @@ def test_safe_name_and_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     assert default_data_dir().name == ".torque"
 
 
-def test_profile_is_created_once_and_keeps_its_token(tmp_path: Path) -> None:
+def test_profile_is_created_once_and_keeps_its_nickname(tmp_path: Path) -> None:
     path = tmp_path / "profile.json"
     first = ProfileRepository(path)
     assert first.profile.nickname == ""
-    assert len(first.profile.token) >= 24
     assert first.set_nickname("  Alice  the <b>Great</b>!! ") == "Alice the bGreatb"
     again = ProfileRepository(path)
     assert again.profile == first.profile

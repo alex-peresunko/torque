@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import secrets
 from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
@@ -146,12 +145,9 @@ def clean_nickname(name: str) -> str:
 
 
 class Profile(BaseModel):
-    """Who is playing: the name on shared results and the secret that proves it online."""
+    """Who is playing: the name on shared challenges."""
 
     nickname: str = ""
-    token: str = Field(default_factory=lambda: secrets.token_urlsafe(24))
-    auto_submit: bool = True
-    """Send new personal bests to the online leaderboard."""
 
 
 class ProfileRepository:
