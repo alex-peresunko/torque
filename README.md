@@ -7,9 +7,10 @@ endless, procedurally generated rough terrain. It is a 2D game with realistic ri
 ## Quick start
 
 ```bash
-uv sync
-uv run torque
+make run        # or: uv sync && uv run torque
 ```
+
+Run `make help` to see every target.
 
 Designs and best scores are saved under `~/.torque/`. Set `TORQUE_HOME` to use a different folder.
 
@@ -51,9 +52,8 @@ A run ends when:
 ## Development
 
 ```bash
-uv run ruff check . && uv run ruff format --check .
-uv run mypy
-uv run pytest --cov=torque
+make check      # lint + strict mypy + tests with coverage (same as CI)
+make format     # auto-fix lint issues and format
 uv run pre-commit install   # optional: run checks on every commit
 ```
 
