@@ -1,6 +1,7 @@
 # Torque
 
-Build a vehicle from nodes, beams, springs, wheels and motors, then see how far it gets over
+Build a vehicle from beams, springs, ropes, pistons, wings, skids, wheels of three sizes,
+motors, rocket thrusters and motor hinges, then see how far it gets over
 endless, procedurally generated rough terrain. It is a 2D game with realistic rigid-body physics
 (pymunk), drawn in a clean flat-vector style with pygame-ce.
 
@@ -27,7 +28,12 @@ Designs and best scores are saved under `~/.torque/`. Set `TORQUE_HOME` to use a
 | Input | Action |
 |---|---|
 | `1`–`9` / toolbar | Beam, Spring, Node, Wheel, Motor wheel, Ballast, Core, Move, Delete |
-| Drag (Beam/Spring) | Connect two nodes. Dragging to empty space creates a node there |
+| `L` `P` `W` `K` | Rope, Piston, Wing, Skid |
+| `T` `H` | Thruster, Motor hinge |
+| Drag (link tools) | Connect two nodes. Dragging to empty space creates a node there |
+| Click a wheel again | Cycle its size: S, M, L |
+| Thruster | Click a beam near the end it should push toward; click again to flip |
+| Hinge | Click a node where two beams meet, nearer the arm that should swing; click again to flip |
 | Right-click | Delete the part under the cursor (Ballast tool: remove 10 kg) |
 | `G` | Toggle grid snap |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
@@ -46,6 +52,8 @@ Rules:
 |---|---|
 | `M` | Toggle auto throttle and manual throttle |
 | `A`/`D` or `←`/`→` | Manual throttle |
+| `Space` (hold) | Fire every thruster |
+| `W` | Extend every piston and swing every hinge, or bring them back |
 | `R` | Restart the same run |
 | `Esc` / `B` | Back to build |
 | Mouse wheel | Zoom |

@@ -21,6 +21,27 @@ def draw_tool_icon(surface: pygame.Surface, tool: Tool, rect: pygame.Rect, activ
             draw.paint_beam(surface, a, b, 6)
         case Tool.SPRING:
             draw.paint_spring(surface, a, b, 0.55)
+        case Tool.ROPE:
+            left, right = (rect.x + 3, rect.y + 7), (rect.right - 3, rect.y + 7)
+            draw.paint_rope(surface, left, right, rect.width * 1.25, 0.6)
+        case Tool.PISTON:
+            draw.paint_piston(surface, a, b, rect.width * 0.55, 0.6)
+        case Tool.WING:
+            draw.paint_wing(surface, (rect.x + 2, cy + 2), (rect.right - 2, cy + 6), 6)
+        case Tool.SKID:
+            draw.paint_skid(surface, (rect.x + 3, cy + 3), (rect.right - 3, cy + 3), 9)
+        case Tool.THRUSTER:
+            draw.paint_thruster(
+                surface,
+                (rect.x + 8, cy),
+                (rect.right + 4, cy),
+                half - 4,
+                toward_b=True,
+                firing=True,
+                flicker=0.4,
+            )
+        case Tool.HINGE:
+            draw.paint_hinge(surface, (cx, cy), half - 3, clockwise=False, on=active)
         case Tool.NODE:
             draw.paint_node(surface, (cx, cy), 6)
         case Tool.WHEEL:

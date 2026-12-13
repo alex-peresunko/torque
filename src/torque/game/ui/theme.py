@@ -167,6 +167,25 @@ WHEEL_RIM: Color = (172, 180, 194)
 WHEEL_HUB: Color = (112, 120, 136)
 MOTOR_HUB: Color = ACCENT
 HIGHLIGHT: Color = (255, 255, 255)
+ROPE: Color = (214, 178, 118)
+ROPE_DARK: Color = (124, 94, 58)
+PISTON_BODY: Color = (88, 98, 118)
+PISTON_BAND: Color = ACCENT
+PISTON_ROD: Color = (214, 222, 232)
+WING: Color = (236, 242, 250)
+WING_EDGE: Color = (70, 96, 130)
+WING_STRIPE: Color = (90, 170, 230)
+SKID: Color = (92, 98, 108)
+SKID_EDGE: Color = (34, 38, 46)
+SKID_STRIPE: Color = (246, 196, 64)
+ROCKET: Color = (226, 74, 66)
+ROCKET_DARK: Color = (150, 42, 40)
+ROCKET_NOSE: Color = (240, 242, 246)
+NOZZLE: Color = (66, 70, 80)
+FLAME_OUTER: Color = (255, 128, 48)
+FLAME_INNER: Color = (255, 236, 150)
+HINGE: Color = (60, 70, 88)
+HINGE_RING: Color = ACCENT
 
 
 def lerp_color(a: Color, b: Color, t: float) -> Color:

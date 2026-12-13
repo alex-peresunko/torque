@@ -77,6 +77,8 @@ class RunScene(Scene):
             elif event.key == pygame.K_m and not self.session.is_over:
                 mode = self.session.toggle_throttle_mode()
                 self._manual = mode is ThrottleMode.MANUAL
+            elif event.key == pygame.K_w:
+                self.session.toggle_actuators()
         elif event.type == pygame.MOUSEWHEEL:
             self.camera.zoom(1.1**event.y)
 
@@ -85,6 +87,7 @@ class RunScene(Scene):
         forward = keys[pygame.K_d] or keys[pygame.K_RIGHT]
         backward = keys[pygame.K_a] or keys[pygame.K_LEFT]
         self.session.set_manual_throttle(float(forward) - float(backward))
+        self.session.set_thrust(bool(keys[pygame.K_SPACE]))
 
         self.backdrop.update(dt)
         for _ in range(self.stepper.consume(dt)):

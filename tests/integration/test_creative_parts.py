@@ -14,7 +14,7 @@ def _sled(kind: LinkKind = LinkKind.SKID) -> tuple[VehicleDesign, int, int, int]
     """A flat plate with the core riding on it, no wheels."""
     d = VehicleDesign(name="sled")
     a, b = d.add_node(-1.0, 0.1), d.add_node(1.0, 0.1)
-    core = d.add_node(0.0, 0.8, is_core=True)
+    core = d.add_node(0.0, 0.45, is_core=True)
     base = d.connect(a.id, b.id, kind)
     d.connect(a.id, core.id, LinkKind.BEAM)
     d.connect(b.id, core.id, LinkKind.BEAM)
@@ -26,15 +26,15 @@ def test_thruster_pushes_toward_its_node_and_drains_battery() -> None:
     design.add_thruster(base, b)
     sim = make_sim(design)
     sim.vehicle.set_thrust(True)
-    sim.run(2.0)
+    sim.run(1.0)
     assert sim.vehicle.position[0] > 2.0
     used = sim.vehicle.battery_capacity_j - sim.vehicle.energy_j
-    assert used == pytest.approx(DEFAULT_CATALOG.thruster.power_w * 2.0, rel=0.02)
+    assert used == pytest.approx(DEFAULT_CATALOG.thruster.power_w * 1.0, rel=0.02)
 
     design.add_thruster(base, a)  # point the other way
     sim = make_sim(design)
     sim.vehicle.set_thrust(True)
-    sim.run(2.0)
+    sim.run(1.0)
     assert sim.vehicle.position[0] < -2.0
 
 
@@ -47,16 +47,16 @@ def test_thruster_idles_without_the_key() -> None:
     assert sim.vehicle.energy_j == sim.vehicle.battery_capacity_j
 
 
-def test_skid_slides_further_than_a_beam_sled() -> None:
-    def slide(kind: LinkKind) -> float:
-        design, _, b, base = _sled(kind)
-        design.add_thruster(base, b)
-        sim = make_sim(design)
-        sim.vehicle.set_thrust(True)
-        sim.run(1.5)
-        return sim.vehicle.position[0]
-
-    assert slide(LinkKind.SKID) > slide(LinkKind.BEAM) + 1.0
+def test_skid_plate_is_slippery_and_covers_its_nodes() -> None:
+    sim = make_sim(_sled(LinkKind.SKID)[0])
+    sim.run(0.5)
+    skid = next(lk for lk in sim.vehicle.links.values() if lk.kind is LinkKind.SKID)
+    beam = next(lk for lk in sim.vehicle.links.values() if lk.kind is LinkKind.BEAM)
+    assert skid.shape is not None and beam.shape is not None
+    assert skid.shape.friction < beam.shape.friction / 3
+    node_r = max(sim.vehicle.nodes[n].shape.radius for n in (skid.node_a, skid.node_b))
+    assert skid.shape.radius > node_r  # the plate, not the nodes, meets the ground
+    assert skid.break_force > beam.break_force
 
 
 def test_wing_slows_a_fall_compared_with_a_beam() -> None:

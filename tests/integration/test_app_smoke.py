@@ -7,6 +7,8 @@ import pygame
 import pytest
 
 from torque.app import App
+from torque.domain.design import LinkKind, VehicleDesign, WheelKind
+from torque.domain.parts import WheelSize
 from torque.game.scenes.build_scene import BuildScene
 from torque.game.scenes.run_scene import RunScene
 
@@ -89,3 +91,48 @@ def test_save_and_load_through_modals(app: App, tmp_path: Path) -> None:
 def test_app_loop_runs_frames(app: App) -> None:
     app.run(max_frames=3)
     assert not app.running
+
+
+def test_creative_parts_build_draw_and_run(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    d = VehicleDesign(name="gadget")
+    rear, front = d.add_node(-1.5, 0.7), d.add_node(1.5, 0.5)
+    mid, top = d.add_node(0.0, 0.5), d.add_node(0.0, 1.5)
+    core, tail = d.add_node(0.75, 1.5, is_core=True), d.add_node(-2.5, 1.5)
+    base = d.connect(rear.id, mid.id, LinkKind.BEAM)
+    up = d.connect(mid.id, top.id, LinkKind.BEAM)
+    d.connect(rear.id, top.id, LinkKind.BEAM)
+    d.connect(top.id, core.id, LinkKind.BEAM)
+    d.connect(mid.id, core.id, LinkKind.BEAM)
+    d.connect(mid.id, front.id, LinkKind.SKID)
+    d.connect(core.id, front.id, LinkKind.PISTON)
+    d.connect(top.id, tail.id, LinkKind.WING)
+    d.connect(rear.id, tail.id, LinkKind.ROPE)
+    d.attach_wheel(rear.id, WheelKind.MOTOR, WheelSize.LARGE)
+    d.attach_wheel(front.id, WheelKind.FREE, WheelSize.SMALL)
+    d.add_thruster(base.id, mid.id)
+    d.add_hinge(mid.id, base.id, up.id)
+
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    build.editor.replace_design(d)
+    for k in (pygame.K_l, pygame.K_p, pygame.K_w, pygame.K_k, pygame.K_t, pygame.K_h):
+        build.handle_event(key(k))
+        frame(app)
+    build.handle_event(key(pygame.K_RETURN))
+    run = app.scene
+    assert isinstance(run, RunScene)
+    held = {pygame.K_SPACE}
+    monkeypatch.setattr(pygame.key, "get_pressed", lambda: _Keys(held))
+    run.handle_event(key(pygame.K_w))
+    frame(app, 60)
+    vehicle = run.session.vehicle
+    assert vehicle.actuators_on
+    assert any(t.firing for t in vehicle.thrusters.values()) or vehicle.broken_count
+
+
+class _Keys:
+    def __init__(self, held: set[int]) -> None:
+        self.held = held
+
+    def __getitem__(self, k: int) -> bool:
+        return k in self.held

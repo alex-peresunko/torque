@@ -580,6 +580,225 @@ def paint_core(surface: pygame.Surface, center: Point, radius_px: float, angle: 
     prims.circle(surface, shine, r * 0.13, theme.VISOR_SHINE)
 
 
+def paint_rope(
+    surface: pygame.Surface, a: Point, b: Point, rest_px: float, scale: float = 1.0
+) -> None:
+    """A cable that sags (bows downward on screen) when its ends are closer than its length."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    span = math.hypot(dx, dy)
+    if span < 1:
+        return
+    sag = math.sqrt(max(0.0, rest_px * rest_px - span * span)) * 0.5
+    steps = 12 if sag > 1 else 1
+    points = [
+        (a[0] + dx * t, a[1] + dy * t + sag * 4 * t * (1 - t))
+        for t in (i / steps for i in range(steps + 1))
+    ]
+    width = max(2.0, 3.2 * scale)
+    prims.polyline(surface, points, width + 2, theme.ROPE_DARK)
+    prims.polyline(surface, points, width, theme.ROPE)
+    for p in (a, b):
+        prims.circle(surface, p, width * 0.9, theme.ROPE_DARK)
+
+
+def paint_piston(
+    surface: pygame.Surface, a: Point, b: Point, cylinder_px: float, scale: float = 1.0
+) -> None:
+    """Hydraulic ram: a fixed-length cylinder at ``a`` and a chrome rod out to ``b``."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy)
+    if length < 2:
+        return
+    ux, uy = dx / length, dy / length
+    cyl = min(cylinder_px, length * 0.9)
+    end = (a[0] + ux * cyl, a[1] + uy * cyl)
+    rod_w = max(2.0, 4.5 * scale)
+    body_w = max(5.0, 12 * scale)
+    prims.line(surface, end, b, rod_w + 2, theme.BEAM_EDGE)
+    prims.line(surface, end, b, rod_w, theme.PISTON_ROD)
+    prims.line(surface, a, end, body_w + 2, theme.BEAM_EDGE)
+    prims.line(surface, a, end, body_w, theme.PISTON_BODY)
+    band = (a[0] + ux * cyl * 0.78, a[1] + uy * cyl * 0.78)
+    band_end = (a[0] + ux * cyl * 0.9, a[1] + uy * cyl * 0.9)
+    prims.line(surface, band, band_end, body_w, theme.PISTON_BAND, round_caps=False)
+
+
+def paint_wing(
+    surface: pygame.Surface, a: Point, b: Point, width: float, fill: theme.Color = theme.WING
+) -> None:
+    """An airfoil from leading edge ``a`` to trailing edge ``b``, curved on the upper side."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy)
+    if length < 2:
+        return
+    ux, uy = dx / length, dy / length
+    nx, ny = -uy, ux
+    if ny > 0:  # camber faces up on screen
+        nx, ny = -nx, -ny
+    thick = max(3.0, width * 1.1)
+    steps = 14
+    upper: list[Point] = []
+    lower: list[Point] = []
+    for i in range(steps + 1):
+        t = i / steps
+        # NACA-ish thickness: blunt nose, thin tail
+        half = thick * (1.4 * math.sqrt(t) - 1.3 * t - 0.1 * t * t) + 1.0
+        camber = thick * 0.6 * t * (1 - t)
+        cx, cy = a[0] + dx * t + nx * camber, a[1] + dy * t + ny * camber
+        upper.append((cx + nx * half, cy + ny * half))
+        lower.append((cx - nx * half * 0.55, cy - ny * half * 0.55))
+    outline = upper + lower[::-1]
+    prims.polygon(surface, outline, theme.WING_EDGE)
+    inset = [
+        (p[0] + (q[0] - p[0]) * 0.18, p[1] + (q[1] - p[1]) * 0.18)
+        for p, q in zip(upper, lower, strict=True)
+    ]
+    inset_low = [
+        (q[0] + (p[0] - q[0]) * 0.18, q[1] + (p[1] - q[1]) * 0.18)
+        for p, q in zip(upper, lower, strict=True)
+    ]
+    prims.polygon(surface, inset + inset_low[::-1], fill)
+    stripe = [
+        (p[0] * 0.6 + q[0] * 0.4, p[1] * 0.6 + q[1] * 0.4)
+        for p, q in zip(upper, lower, strict=True)
+    ]
+    prims.polyline(surface, stripe[2:-3], max(1.5, thick * 0.18), theme.WING_STRIPE)
+
+
+def paint_skid(
+    surface: pygame.Surface, a: Point, b: Point, width: float, fill: theme.Color = theme.SKID
+) -> None:
+    """A thick plate with hazard ticks along it."""
+    prims.line(surface, a, b, width, theme.SKID_EDGE)
+    inner = width - max(2.0, width * 0.28)
+    prims.line(surface, a, b, inner, fill)
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy)
+    if length < width * 2:
+        return
+    ux, uy = dx / length, dy / length
+    nx, ny = -uy, ux
+    tick = inner * 0.32
+    count = max(1, int(length / (width * 1.6)))
+    for k in range(count):
+        t = (k + 0.5) / count
+        c = (a[0] + dx * t, a[1] + dy * t)
+        p0 = (c[0] - ux * tick + nx * tick, c[1] - uy * tick + ny * tick)
+        p1 = (c[0] + ux * tick - nx * tick, c[1] + uy * tick - ny * tick)
+        prims.line(surface, p0, p1, max(1.5, inner * 0.22), theme.SKID_STRIPE, round_caps=False)
+
+
+def paint_thruster(
+    surface: pygame.Surface,
+    a: Point,
+    b: Point,
+    size: float,
+    *,
+    toward_b: bool,
+    firing: bool = False,
+    flicker: float = 0.0,
+) -> None:
+    """A small rocket at the middle of link ``a``-``b``, nose toward the end it pushes to."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy)
+    if length < 2:
+        return
+    ux, uy = (dx / length, dy / length) if toward_b else (-dx / length, -dy / length)
+    nx, ny = -uy, ux
+    mid = ((a[0] + b[0]) / 2, a[1] / 2 + b[1] / 2)
+    half_len, half_w = size, size * 0.38
+
+    def at(along: float, side: float) -> Point:
+        return (mid[0] + ux * along + nx * side, mid[1] + uy * along + ny * side)
+
+    tail = -half_len
+    if firing:
+        reach = size * (1.5 + 0.5 * flicker)
+        prims.polygon(
+            surface,
+            [at(tail, half_w * 0.75), at(tail - reach, 0.0), at(tail, -half_w * 0.75)],
+            theme.FLAME_OUTER,
+        )
+        prims.polygon(
+            surface,
+            [at(tail, half_w * 0.4), at(tail - reach * 0.6, 0.0), at(tail, -half_w * 0.4)],
+            theme.FLAME_INNER,
+        )
+    nozzle = [
+        at(tail + size * 0.3, half_w * 0.5),
+        at(tail, half_w * 0.8),
+        at(tail, -half_w * 0.8),
+        at(tail + size * 0.3, -half_w * 0.5),
+    ]
+    prims.polygon(surface, nozzle, theme.NOZZLE)
+    body = [
+        at(tail + size * 0.3, half_w),
+        at(half_len * 0.45, half_w),
+        at(half_len, 0.0),
+        at(half_len * 0.45, -half_w),
+        at(tail + size * 0.3, -half_w),
+    ]
+    prims.polygon(surface, body, theme.ROCKET_DARK)
+    inner = [
+        at(tail + size * 0.38, half_w * 0.7),
+        at(half_len * 0.42, half_w * 0.7),
+        at(half_len * 0.82, 0.0),
+        at(half_len * 0.42, -half_w * 0.7),
+        at(tail + size * 0.38, -half_w * 0.7),
+    ]
+    prims.polygon(surface, inner, theme.ROCKET)
+    prims.polygon(
+        surface,
+        [
+            at(half_len * 0.45, half_w * 0.7),
+            at(half_len * 0.82, 0.0),
+            at(half_len * 0.45, -half_w * 0.7),
+        ],
+        theme.ROCKET_NOSE,
+    )
+
+
+def paint_hinge(
+    surface: pygame.Surface,
+    center: Point,
+    radius_px: float,
+    *,
+    clockwise: bool,
+    on: bool = False,
+) -> None:
+    """A motor disc with an arrow showing which way it swings."""
+    r = max(6.0, radius_px)
+    prims.circle(
+        surface,
+        center,
+        r,
+        theme.HINGE,
+        outline=theme.HINGE_RING if on else theme.shade(theme.HINGE_RING, 0.75),
+        outline_width=max(2, round(r * 0.22)),
+    )
+    # arrow arc around the upper part of the disc
+    arc_r = r * 0.55
+    sweep = [math.radians(d) for d in range(200, -21, -20)]
+    if not clockwise:
+        sweep = [math.pi - a for a in sweep]
+    pts = [(center[0] + math.cos(a) * arc_r, center[1] - math.sin(a) * arc_r) for a in sweep]
+    prims.polyline(surface, pts, max(1.5, r * 0.16), theme.TEXT)
+    tip, prev = pts[-1], pts[-2]
+    ux, uy = tip[0] - prev[0], tip[1] - prev[1]
+    n = math.hypot(ux, uy) or 1.0
+    ux, uy = ux / n, uy / n
+    head = r * 0.38
+    prims.polygon(
+        surface,
+        [
+            (tip[0] + ux * head * 0.6, tip[1] + uy * head * 0.6),
+            (tip[0] - uy * head * 0.6, tip[1] + ux * head * 0.6),
+            (tip[0] + uy * head * 0.6, tip[1] - ux * head * 0.6),
+        ],
+        theme.TEXT,
+    )
+
+
 @lru_cache(maxsize=64)
 def _shadow_ellipse(width: int, height: int) -> pygame.Surface:
     blur = max(2, height // 2)
@@ -610,6 +829,63 @@ def _draw_contact_shadow(
     surface.blit(image, image.get_rect(center=(round(cx), round(cy))))
 
 
+# ---- links, shared by the design and the runtime vehicle ------------------------------------
+
+_LINK_ORDER = (
+    LinkKind.ROPE,
+    LinkKind.SPRING,
+    LinkKind.PISTON,
+    LinkKind.BEAM,
+    LinkKind.SKID,
+    LinkKind.WING,
+)
+"""Draw order: cables and shocks behind, plates in front."""
+_PISTON_CYLINDER = 0.55
+"""Cylinder length as a fraction of the piston's build length."""
+_THRUSTER_HALF_M = 0.3
+_HINGE_RADIUS_M = 0.17
+
+
+def _link_width(kind: LinkKind, camera: Camera, catalog: Catalog) -> float:
+    match kind:
+        case LinkKind.SKID:
+            return max(7.0, camera.scale(catalog.skid.thickness * 2.2))
+        case LinkKind.WING:
+            return max(4.0, camera.scale(catalog.wing.thickness * 2.0))
+        case _:
+            return max(5.0, camera.scale(catalog.beam.thickness * 2.8))
+
+
+def _paint_link(
+    surface: pygame.Surface,
+    kind: LinkKind,
+    ends: tuple[Point, Point],
+    *,
+    width: float,
+    zoom: float,
+    rest_px: float,
+    stress: float = 0.0,
+    broken: bool = False,
+) -> None:
+    a, b = ends
+    if broken:
+        paint_beam(surface, a, b, width, broken=True)
+        return
+    match kind:
+        case LinkKind.BEAM:
+            paint_beam(surface, a, b, width, theme.stress_color(stress))
+        case LinkKind.SKID:
+            paint_skid(surface, a, b, width, theme.stress_color(stress, theme.SKID))
+        case LinkKind.WING:
+            paint_wing(surface, a, b, width, theme.stress_color(stress, theme.WING))
+        case LinkKind.SPRING:
+            paint_spring(surface, a, b, zoom)
+        case LinkKind.ROPE:
+            paint_rope(surface, a, b, rest_px, zoom)
+        case LinkKind.PISTON:
+            paint_piston(surface, a, b, rest_px * _PISTON_CYLINDER, zoom)
+
+
 # ---- runtime vehicle -----------------------------------------------------------------------
 
 
@@ -637,17 +913,43 @@ def draw_vehicle(
             hub=False,
         )
 
-    beam_w = max(5.0, camera.scale(DEFAULT_CATALOG.beam.thickness * 2.8))
-    for link in vehicle.links.values():
-        if link.shape is None and not link.broken:
-            pa = vehicle.nodes[link.node_a].body.position
-            pb = vehicle.nodes[link.node_b].body.position
-            paint_spring(surface, camera.world_to_screen(*pa), camera.world_to_screen(*pb), zoom)
-    for link in vehicle.links.values():
-        if link.shape is not None and link.body is not None:
-            a = camera.world_to_screen(*link.body.local_to_world(link.shape.a))
-            b = camera.world_to_screen(*link.body.local_to_world(link.shape.b))
-            paint_beam(surface, a, b, beam_w, theme.stress_color(link.stress), broken=link.broken)
+    for kind in _LINK_ORDER:
+        for link in vehicle.links.values():
+            if link.kind is not kind:
+                continue
+            if link.shape is not None and link.body is not None:
+                a = link.body.local_to_world(link.shape.a)
+                b = link.body.local_to_world(link.shape.b)
+            elif link.broken:
+                continue  # body-less links simply vanish
+            else:
+                a = vehicle.nodes[link.node_a].body.position
+                b = vehicle.nodes[link.node_b].body.position
+            _paint_link(
+                surface,
+                kind,
+                (camera.world_to_screen(*a), camera.world_to_screen(*b)),
+                width=_link_width(kind, camera, DEFAULT_CATALOG),
+                zoom=zoom,
+                rest_px=camera.scale(link.rest_length),
+                stress=link.stress,
+                broken=link.broken,
+            )
+
+    flicker = hash01(pygame.time.get_ticks() // 40, 7)
+    for t in vehicle.thrusters.values():
+        link = vehicle.links[t.link_id]
+        if link.shape is None or link.body is None or link.broken:
+            continue
+        paint_thruster(
+            surface,
+            camera.world_to_screen(*link.body.local_to_world(link.shape.a)),
+            camera.world_to_screen(*link.body.local_to_world(link.shape.b)),
+            max(8.0, camera.scale(_THRUSTER_HALF_M)),
+            toward_b=t.direction > 0,
+            firing=t.firing,
+            flicker=flicker,
+        )
 
     wheel_nodes = {w.node_id for w in vehicle.wheels.values() if not w.detached}
     for wheel in vehicle.wheels.values():
@@ -660,8 +962,21 @@ def draw_vehicle(
             driven=wheel.motor is not None,
         )
 
+    hinge_nodes = {h.node_id for h in vehicle.hinges.values() if h.active}
+    for h in vehicle.hinges.values():
+        if not h.active:
+            continue
+        p = vehicle.nodes[h.node_id].body.position
+        paint_hinge(
+            surface,
+            camera.world_to_screen(p.x, p.y),
+            camera.scale(_HINGE_RADIUS_M),
+            clockwise=h.swing < 0,
+            on=vehicle.actuators_on,
+        )
+
     for node in vehicle.nodes.values():
-        if node.node_id in wheel_nodes and not node.is_core and not node.ballast:
+        if node.node_id in wheel_nodes | hinge_nodes and not node.is_core and not node.ballast:
             continue
         p = node.body.position
         center = camera.world_to_screen(p.x, p.y)
@@ -702,19 +1017,34 @@ def draw_design(
             hub=False,
         )
 
-    beam_w = max(5.0, camera.scale(catalog.beam.thickness * 2.8))
-    for kind in (LinkKind.SPRING, LinkKind.BEAM):
+    for kind in _LINK_ORDER:
+        width = _link_width(kind, camera, catalog)
         for link in design.links:
             if link.kind is not kind:
                 continue
             a, b = design.node(link.a), design.node(link.b)
             pa, pb = camera.world_to_screen(a.x, a.y), camera.world_to_screen(b.x, b.y)
             if link.id in bad_links:
-                prims.line(surface, pa, pb, beam_w + 8, (*theme.ERROR, 120))
-            if kind is LinkKind.BEAM:
-                paint_beam(surface, pa, pb, beam_w)
-            else:
-                paint_spring(surface, pa, pb, zoom)
+                prims.line(surface, pa, pb, width + 8, (*theme.ERROR, 120))
+            _paint_link(
+                surface,
+                kind,
+                (pa, pb),
+                width=width,
+                zoom=zoom,
+                rest_px=camera.scale(design.link_length(link)),
+            )
+
+    for t in design.thrusters:
+        link = design.link(t.link)
+        a, b = design.node(link.a), design.node(link.b)
+        paint_thruster(
+            surface,
+            camera.world_to_screen(a.x, a.y),
+            camera.world_to_screen(b.x, b.y),
+            max(8.0, camera.scale(_THRUSTER_HALF_M)),
+            toward_b=t.toward == link.b,
+        )
 
     for wheel in design.wheels:
         n = design.node(wheel.node)
@@ -734,6 +1064,10 @@ def draw_design(
             paint_core(surface, center, r_px, 0.0)
         elif n.ballast:
             paint_ballast(surface, center, r_px, n.ballast)
+        elif (hinge := design.hinge_at(n.id)) is not None:
+            paint_hinge(
+                surface, center, camera.scale(_HINGE_RADIUS_M), clockwise=hinge.swing_deg < 0
+            )
         elif design.wheel_on(n.id) is None:
             paint_node(surface, center, r_px)
         highlight: theme.Color | None = None

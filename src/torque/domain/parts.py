@@ -162,7 +162,8 @@ class SkidSpec:
     mass_per_m: float = 3.0
     min_length: float = 0.3
     max_length: float = 3.0
-    thickness: float = 0.09
+    thickness: float = 0.12
+    """Thicker than a node, so the plate (not the nodes) touches the ground."""
     friction: float = 0.15
 
     def cost_for(self, length: float) -> float:
@@ -178,8 +179,8 @@ class ThrusterSpec:
 
     cost: int = 120
     mass: float = 3.0
-    force: float = 1_600.0
-    power_w: float = 30_000.0
+    force: float = 900.0
+    power_w: float = 25_000.0
     """Battery drain while firing."""
 
 

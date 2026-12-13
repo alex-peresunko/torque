@@ -26,6 +26,16 @@ RUN_HINTS = [
     ("Esc", "build"),
     ("Wheel", "zoom"),
 ]
+THRUST_HINT = ("Space", "thrust")
+ACTUATE_HINT = ("W", "pistons / hinges")
+
+
+def run_hints(*, thrusters: bool, actuators: bool) -> list[tuple[str, str]]:
+    """Key hints for the run bar: the part controls only when the vehicle has those parts."""
+    extra = [THRUST_HINT] if thrusters else []
+    extra += [ACTUATE_HINT] if actuators else []
+    return [*RUN_HINTS[:2], *extra, *RUN_HINTS[2:]]
+
 
 _REASON_COLORS: dict[EndReason, theme.Color] = {
     EndReason.CORE_HIT_GROUND: theme.ERROR,
@@ -57,7 +67,7 @@ def draw_hud(
     if best_m is not None and best_m > 0:
         _draw_progress(surface, fonts, session.distance, best_m)
     if session.result is None:
-        _draw_hint_bar(surface, fonts)
+        _draw_hint_bar(surface, fonts, session)
 
 
 def _draw_stats_card(
@@ -149,6 +159,15 @@ def _draw_badges(surface: pygame.Surface, fonts: theme.Fonts, session: RunSessio
     seed_rect = _place_pill(surface, fonts, seed, right, y)
     right -= seed_rect.width + 8
 
+    if vehicle.has_actuators:
+        text = "ACTUATED" if vehicle.actuators_on else "RETRACTED"
+        pill = _place_pill(surface, fonts, text, right, y, manual=vehicle.actuators_on)
+        right -= pill.width + 8
+
+    if any(t.firing for t in vehicle.thrusters.values()):
+        pill = _place_pill(surface, fonts, "THRUST", right, y, fill=theme.FLAME_OUTER)
+        right -= pill.width + 8
+
     broken = vehicle.broken_count
     if broken:
         text = f"{broken} PART{'S' if broken > 1 else ''} BROKEN"
@@ -202,14 +221,16 @@ def _draw_progress(
     )
 
 
-def _draw_hint_bar(surface: pygame.Surface, fonts: theme.Fonts) -> None:
+def _draw_hint_bar(surface: pygame.Surface, fonts: theme.Fonts, session: RunSession) -> None:
+    vehicle = session.vehicle
+    hints = run_hints(thrusters=bool(vehicle.thrusters), actuators=vehicle.has_actuators)
     height = 34
     y = surface.get_height() - _MARGIN - height
     # dry run on a 1 px surface to measure the row
-    end = draw_key_hints(pygame.Surface((1, 1), pygame.SRCALPHA), fonts, RUN_HINTS, (0, 0))
+    end = draw_key_hints(pygame.Surface((1, 1), pygame.SRCALPHA), fonts, hints, (0, 0))
     rect = pygame.Rect(_MARGIN, y, end + 8, height)
     draw_panel(surface, rect, 190, radius=height // 2, shadow=False)
-    draw_key_hints(surface, fonts, RUN_HINTS, (rect.x + 14, rect.y + 7))
+    draw_key_hints(surface, fonts, hints, (rect.x + 14, rect.y + 7))
 
 
 # ---- results ---------------------------------------------------------------------------------
