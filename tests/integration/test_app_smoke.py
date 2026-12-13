@@ -190,3 +190,45 @@ def test_debris_flung_far_away_does_not_crash_drawing(app: App) -> None:
     vehicle._detach(wheel)
     wheel.body.position = (-50_000.0, 20_000.0)
     run.draw(app.screen)  # used to raise OverflowError in gfxdraw
+
+
+def test_fast_forward_keeps_the_same_physics(app: App) -> None:
+    def finish(speed: int) -> tuple[float, float, int]:
+        app.ctx.prefs.speed = speed
+        build = app.scene
+        assert isinstance(build, BuildScene)
+        app.open_run(build.editor.design, 3)
+        run = app.scene
+        assert isinstance(run, RunScene)
+        frames = 0
+        while run.session.result is None and frames < 20_000:
+            run.update(1 / 60)
+            frames += 1
+        run.draw(app.screen)
+        result = run.session.result
+        assert result is not None
+        app.open_build()
+        return result.distance_m, result.time_s, frames
+
+    normal = finish(1)
+    fast = finish(8)
+    assert fast[:2] == normal[:2]
+    assert fast[2] < normal[2] / 6
+
+
+def test_f_cycles_the_speed_and_it_lasts_across_runs(app: App) -> None:
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    app.open_run(build.editor.design, 3)
+    run = app.scene
+    assert isinstance(run, RunScene)
+    seen = []
+    for _ in range(4):
+        run.handle_event(key(pygame.K_f))
+        seen.append(app.ctx.prefs.speed)
+    assert seen == [2, 4, 8, 1]
+    run.handle_event(key(pygame.K_f))
+    run.handle_event(key(pygame.K_r))
+    frame(app)
+    app.open_run(build.editor.design, 3)
+    assert app.ctx.prefs.speed == 2

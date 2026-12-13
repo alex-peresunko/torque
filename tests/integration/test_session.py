@@ -109,6 +109,12 @@ def test_fixed_stepper_caps_and_carries_remainder() -> None:
     assert stepper.consume(0.0) <= 1
 
 
+def test_fixed_stepper_fast_forward_runs_more_of_the_same_steps() -> None:
+    stepper = FixedStepper(dt=0.01, max_substeps=5)
+    assert stepper.consume(0.02, speed=4) == 8
+    assert stepper.consume(10.0, speed=4) == 20  # the cap scales with the speed
+
+
 def test_thrust_and_actuator_controls_reach_the_vehicle() -> None:
     design = make_buggy()
     top = design.links[0]

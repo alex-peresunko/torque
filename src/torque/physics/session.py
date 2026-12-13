@@ -69,9 +69,11 @@ class FixedStepper:
         self.max_substeps = max_substeps
         self._acc = 0.0
 
-    def consume(self, frame_dt: float) -> int:
-        self._acc += max(0.0, frame_dt)
-        steps = min(self.max_substeps, math.floor(self._acc / self.dt))
+    def consume(self, frame_dt: float, speed: int = 1) -> int:
+        """Steps for ``frame_dt`` of wall time; ``speed`` > 1 fast-forwards the same physics."""
+        speed = max(1, speed)
+        self._acc += max(0.0, frame_dt) * speed
+        steps = min(self.max_substeps * speed, math.floor(self._acc / self.dt))
         self._acc -= steps * self.dt
         # drop time we could not simulate, so we never spiral
         self._acc = min(self._acc, self.dt)

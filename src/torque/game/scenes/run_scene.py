@@ -40,6 +40,8 @@ _VIEW_MARGIN = 0.3
 """The driver never gets closer to a screen edge than this fraction of the half-view."""
 _GHOST_ALPHA = 105
 _TOAST_S = 3.5
+SPEEDS = (1, 2, 4, 8)
+"""Fast-forward levels cycled with F."""
 
 
 class RunScene(Scene):
@@ -133,6 +135,8 @@ class RunScene(Scene):
                 self.session.toggle_actuators()
             elif event.key == pygame.K_v:
                 self.ctx.audio.toggle_mute()
+            elif event.key == pygame.K_f:
+                self.cycle_speed()
             elif event.key == pygame.K_c and self.session.is_over:
                 self.share()
         elif event.type == pygame.MOUSEWHEEL:
@@ -151,13 +155,17 @@ class RunScene(Scene):
             self.toast = (text, color, age + dt) if age + dt < _TOAST_S else None
         if self.modal is not None:
             return  # the run is over while the nickname prompt is open; nothing to simulate
-        for _ in range(self.stepper.consume(dt)):
+        speed = self.ctx.prefs.speed
+        for _ in range(self.stepper.consume(dt, speed)):
             self.session.step()
             if self.ghost is not None and not self.session.is_over:
                 self.ghost.step()
 
         x, y = self.session.vehicle.position
-        self.camera.follow((x + _LOOK_AHEAD_M, y + 0.5), dt, velocity=self.session.vehicle.velocity)
+        # the camera eases over simulated time, so it keeps up when fast-forwarding
+        self.camera.follow(
+            (x + _LOOK_AHEAD_M, y + 0.5), dt * speed, velocity=self.session.vehicle.velocity
+        )
         self.camera.keep_in_view((x, y), margin=_VIEW_MARGIN)
 
         zone = self.session.terrain.generator.zone_at(self.session.vehicle.position[0])
@@ -189,7 +197,15 @@ class RunScene(Scene):
                 self._results_bg = frozen_backdrop(surface)
                 surface.blit(self._results_bg, (0, 0))
         rival = self._rival()
-        draw_hud(surface, fonts, self.session, self.best_m, self.zone, rival=rival)
+        draw_hud(
+            surface,
+            fonts,
+            self.session,
+            self.best_m,
+            self.zone,
+            rival=rival,
+            speed=self.ctx.prefs.speed,
+        )
         if result is None:
             draw_zone_banner(surface, fonts, self.zone, self.zone_age)
         if result is not None:
@@ -244,6 +260,15 @@ class RunScene(Scene):
         return Rival(name, self.challenge.distance_m, ghost_m)
 
     # ---- sharing -------------------------------------------------------------------------
+
+    def cycle_speed(self) -> int:
+        """Next fast-forward level (1x after the fastest). Physics is unchanged, only quicker."""
+        prefs = self.ctx.prefs
+        prefs.speed = (
+            SPEEDS[(SPEEDS.index(prefs.speed) + 1) % len(SPEEDS)] if prefs.speed in SPEEDS else 1
+        )
+        self.ctx.audio.play("click")
+        return prefs.speed
 
     def share(self) -> None:
         """Copy this run as a challenge code; asks for a nickname the first time."""

@@ -27,6 +27,7 @@ RUN_HINTS = [
     ("R", "restart"),
     ("Esc", "build"),
     ("Wheel", "zoom"),
+    ("F", "speed"),
     ("V", "sound"),
 ]
 THRUST_HINT = ("Space", "thrust")
@@ -77,9 +78,10 @@ def draw_hud(
     zone: Zone | None = None,
     *,
     rival: Rival | None = None,
+    speed: int = 1,
 ) -> None:
     _draw_stats_card(surface, fonts, session, best_m, zone)
-    _draw_badges(surface, fonts, session)
+    _draw_badges(surface, fonts, session, speed)
     if rival is not None:
         _draw_progress(surface, fonts, session.distance, rival.target_m, rival.name)
         if rival.ghost_m is not None and session.result is None:
@@ -165,7 +167,9 @@ def _draw_stats_card(
     )
 
 
-def _draw_badges(surface: pygame.Surface, fonts: theme.Fonts, session: RunSession) -> None:
+def _draw_badges(
+    surface: pygame.Surface, fonts: theme.Fonts, session: RunSession, speed: int = 1
+) -> None:
     right = surface.get_width() - _MARGIN
     y = _MARGIN + 14
     manual = session.throttle_mode is ThrottleMode.MANUAL
@@ -188,6 +192,10 @@ def _draw_badges(surface: pygame.Surface, fonts: theme.Fonts, session: RunSessio
 
     mode = _place_pill(surface, fonts, "MANUAL" if manual else "AUTO", right, y, manual=manual)
     right -= mode.width + 8
+
+    if speed > 1:
+        pill = _place_pill(surface, fonts, f"{speed}x SPEED", right, y, manual=True)
+        right -= pill.width + 8
 
     seed = f"SEED {session.seed}"
     seed_rect = _place_pill(surface, fonts, seed, right, y)

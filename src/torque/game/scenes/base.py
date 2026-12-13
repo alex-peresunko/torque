@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 import pygame
@@ -17,6 +17,14 @@ from torque.game.audio.mixer import Audio
 from torque.game.ui.theme import Fonts
 
 
+@dataclass
+class RunPrefs:
+    """Run-scene choices that last for the session (not saved)."""
+
+    speed: int = 1
+    """Simulation speed multiplier: the same fixed steps, more of them per frame."""
+
+
 @dataclass(frozen=True)
 class GameContext:
     config: Config
@@ -27,6 +35,7 @@ class GameContext:
     builtin_designs: tuple[VehicleDesign, ...]
     audio: Audio
     profile: ProfileRepository
+    prefs: RunPrefs = field(default_factory=RunPrefs)
 
 
 class Navigator(Protocol):

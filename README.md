@@ -60,6 +60,7 @@ Rules:
 | `Space` (hold) | Fire every thruster |
 | `W` | Extend every piston and swing every hinge, or bring them back |
 | `R` | Restart the same run |
+| `F` | Fast-forward: 1x, 2x, 4x, 8x (same physics, same results) |
 | `C` / Share | After a run: copy it as a challenge code |
 | `Esc` / `B` | Back to build |
 | Mouse wheel | Zoom |
