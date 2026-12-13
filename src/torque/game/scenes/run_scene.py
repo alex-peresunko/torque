@@ -9,8 +9,15 @@ from torque.game.render import prims
 from torque.game.render.backdrop import Backdrop
 from torque.game.render.camera import Camera
 from torque.game.render.draw import draw_distance_markers, draw_terrain, draw_vehicle
-from torque.game.render.hud import draw_hud, draw_results
+from torque.game.render.hud import (
+    draw_hud,
+    draw_results,
+    frozen_backdrop,
+    results_buttons,
+    results_card,
+)
 from torque.game.scenes.base import GameContext, Navigator, Scene
+from torque.game.ui.widgets import Button
 from torque.physics.session import FixedStepper, RunSession, ThrottleMode
 
 _LOOK_AHEAD_M = 3.0
@@ -25,6 +32,11 @@ class RunScene(Scene):
         self.backdrop = Backdrop((display.width, display.height), seed)
         self.camera = Camera((0, 0, display.width, display.height), display.pixels_per_metre)
         self._manual = False
+        retry, build = results_buttons(results_card((display.width, display.height)))
+        self.result_buttons = [
+            Button(retry, "Retry", self._start, hotkey_hint="R", primary=True),
+            Button(build, "Build", self.nav.open_build, centered=True),
+        ]
         self._start()
 
     def _start(self) -> None:
@@ -40,10 +52,15 @@ class RunScene(Scene):
         self.best_m = best.distance_m if best else None
         self.recorded = False
         self.new_best = False
+        self._results_bg: pygame.Surface | None = None
 
     # ---- events --------------------------------------------------------------------------
 
     def handle_event(self, event: pygame.event.Event) -> None:
+        if self.session.is_over and event.type == pygame.MOUSEBUTTONDOWN:
+            for button in self.result_buttons:
+                if button.handle_event(event):
+                    return
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_ESCAPE, pygame.K_b):
                 self.nav.open_build()
@@ -79,16 +96,31 @@ class RunScene(Scene):
 
     def draw(self, surface: pygame.Surface) -> None:
         fonts = self.ctx.fonts
+        result = self.session.result
+        if result is not None and self._results_bg is not None:
+            surface.blit(self._results_bg, (0, 0))
+        else:
+            self._draw_world(surface)
+            if result is not None:
+                self._results_bg = frozen_backdrop(surface)
+                surface.blit(self._results_bg, (0, 0))
+        draw_hud(surface, fonts, self.session, self.best_m)
+        if result is not None:
+            draw_results(
+                surface,
+                fonts,
+                result,
+                new_best=self.new_best,
+                best_m=self.best_m,
+                buttons=self.result_buttons,
+            )
+
+    def _draw_world(self, surface: pygame.Surface) -> None:
         terrain = self.session.terrain
         self.backdrop.draw(surface, self.camera)
         draw_terrain(surface, self.camera, terrain)
         draw_distance_markers(
-            surface, self.camera, terrain, fonts, self.start_x, best_m=self.best_m
+            surface, self.camera, terrain, self.ctx.fonts, self.start_x, best_m=self.best_m
         )
         draw_vehicle(surface, self.camera, self.session.vehicle, terrain.generator.height)
         surface.blit(prims.vignette(surface.get_size()), (0, 0))
-        draw_hud(surface, fonts, self.session, self.best_m)
-        if self.session.result is not None:
-            draw_results(
-                surface, fonts, self.session.result, new_best=self.new_best, best_m=self.best_m
-            )

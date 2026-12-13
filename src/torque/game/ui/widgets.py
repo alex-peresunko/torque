@@ -185,6 +185,7 @@ class Button:
     icon: IconPainter | None = None
     primary: bool = False
     disabled: bool = False
+    centered: bool = False
 
     def handle_event(self, event: pygame.event.Event) -> bool:
         if (
@@ -233,6 +234,9 @@ class Button:
             self.icon(surface, box, self.active)
             x = box.right + 10
         text_color = theme.ACCENT if self.active else theme.TEXT
+        if self.centered:
+            draw_text(surface, fonts.large, self.label, self.rect.center, text_color, center=True)
+            return
         font = fonts.bold if self.active else fonts.normal
         draw_text(surface, font, self.label, (x, self.rect.centery), text_color, anchor="midleft")
         if self.hotkey_hint:
