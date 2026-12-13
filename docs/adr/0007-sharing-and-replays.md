@@ -31,4 +31,10 @@ or server needed to start.
   is "playing well" or a tool-assisted run, and we accept it.
 - Any change to physics behaviour invalidates old replays. Challenges carry `game_version`, so
   verification can say why it failed.
-- An online leaderboard can store the same `TQC1` payloads.
+- The online leaderboard (`server/`, a Cloudflare Worker with D1) stores the same `TQC1`
+  payloads.
+  - Each player's best per seed is kept under a nickname bound to a hashed secret token.
+  - The server checks only format and plausibility. Clients verify a run by replay when they
+    pick it.
+  - The game talks to the server through `net/leaderboard.py` on a background thread. Scenes
+    poll for replies, so the frame loop never blocks on the network.

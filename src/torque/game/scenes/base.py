@@ -15,6 +15,7 @@ from torque.domain.persistence import DesignRepository, ProfileRepository, Score
 from torque.domain.sharing import Challenge
 from torque.game.audio.mixer import Audio
 from torque.game.ui.theme import Fonts
+from torque.net.leaderboard import Leaderboard
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ class GameContext:
     builtin_designs: tuple[VehicleDesign, ...]
     audio: Audio
     profile: ProfileRepository
+    leaderboard: Leaderboard
 
 
 class Navigator(Protocol):

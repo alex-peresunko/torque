@@ -7,6 +7,9 @@
 - `physics` (pymunk, no pygame),
 - `game` (pygame).
 
+`net` (the online leaderboard client, stdlib `urllib` only) sits beside `physics`. It imports
+only `domain` and `config`, and `game` uses it.
+
 `app.py` is the composition root. Configuration lives in frozen dataclasses (`config.py`) and is
 injected. There is no global mutable state.
 

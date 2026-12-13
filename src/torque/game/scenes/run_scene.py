@@ -31,6 +31,7 @@ from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.ui import theme
 from torque.game.ui.clipboard import copy_text
 from torque.game.ui.widgets import Button, TextPrompt, draw_pill
+from torque.net.leaderboard import Submitted
 from torque.physics.replay import ReplayDriver
 from torque.physics.session import FixedStepper, InvalidDesignError, RunSession, ThrottleMode
 
@@ -58,6 +59,8 @@ class RunScene(Scene):
         self._ghost_layer: pygame.Surface | None = None
         self.modal: TextPrompt | None = None
         self.toast: tuple[str, theme.Color, float] | None = None
+        self.online: tuple[str, theme.Color] | None = None
+        """Where this run stands on the online leaderboard, once posted."""
         display = ctx.config.display
         size = (display.width, display.height)
         self.backdrop = Backdrop(size, seed)
@@ -106,6 +109,8 @@ class RunScene(Scene):
         self.best_m = best.distance_m if best else None
         self.recorded = False
         self.new_best = False
+        self.posted = False
+        self.online = None
         self._results_bg = None
         self.zone = self.session.terrain.generator.zone_at(x)
         self.zone_age = 99.0
@@ -145,6 +150,9 @@ class RunScene(Scene):
         self.session.set_thrust(bool(keys[pygame.K_SPACE]))
 
         self.backdrop.update(dt)
+        for reply in self.ctx.leaderboard.replies():
+            if isinstance(reply, Submitted) and reply.seed == self.seed:
+                self._show_receipt(reply)
         if self.toast is not None:
             text, color, age = self.toast
             self.toast = (text, color, age + dt) if age + dt < _TOAST_S else None
@@ -175,6 +183,7 @@ class RunScene(Scene):
             if self.new_best:
                 self.best_m = result.distance_m
                 self.sounds.new_best()
+                self._post_online()
         self.sounds.update(dt)
 
     def draw(self, surface: pygame.Surface) -> None:
@@ -200,6 +209,18 @@ class RunScene(Scene):
                 best_m=self.best_m,
                 buttons=self.result_buttons,
                 rival=rival,
+            )
+        if result is not None and self.online is not None:
+            card = results_card(surface.get_size())
+            text, color = self.online
+            draw_pill(
+                surface,
+                fonts.bold,
+                text,
+                (card.centerx, card.bottom + 26),
+                color,
+                text_color=theme.PANEL,
+                pad=(16, 6),
             )
         if self.toast is not None:
             draw_toast(surface, fonts, self.toast[0], self.toast[1])
@@ -279,6 +300,35 @@ class RunScene(Scene):
             self._toast("A nickname needs at least one letter or digit.", theme.WARN)
             return
         self.share()
+        if self.new_best:
+            self._post_online()
+
+    def _post_online(self) -> None:
+        """Send a new personal best to the online leaderboard (if on, and we have a name)."""
+        profile = self.ctx.profile.profile
+        board = self.ctx.leaderboard
+        if self.posted or not board.enabled or not profile.auto_submit:
+            return
+        if not profile.nickname:
+            self.online = ("Share to pick a nickname and post online", theme.TEXT_DIM)
+            return
+        self.posted = True
+        board.submit(profile.token, self.make_challenge())
+        self.online = ("Posting to the online leaderboard...", theme.TEXT_DIM)
+
+    def _show_receipt(self, reply: Submitted) -> None:
+        receipt = reply.receipt
+        if receipt is None:
+            self.online = (f"Not posted: {reply.error}", theme.WARN)
+            self.ctx.audio.play("error", 0.6)
+        elif receipt.stored:
+            self.online = (f"Online: #{receipt.rank} on track {self.seed}", theme.OK)
+            self.ctx.audio.play("chime", 0.7)
+        else:
+            self.online = (
+                f"Online: your best here is {receipt.best_m:.1f} m (#{receipt.rank})",
+                theme.ACCENT,
+            )
 
     def _toast(self, text: str, color: theme.Color) -> None:
         self.toast = (text, color, 0.0)

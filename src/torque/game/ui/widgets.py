@@ -280,7 +280,8 @@ class Button:
             )
 
 
-def _modal_card(surface: pygame.Surface, rect: pygame.Rect) -> None:
+def modal_card(surface: pygame.Surface, rect: pygame.Rect) -> None:
+    """Dim the screen and draw the card a modal sits on."""
     shade = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
     shade.fill((6, 10, 20, 120))
     surface.blit(shade, (0, 0))
@@ -316,7 +317,7 @@ class TextPrompt:
     def draw(self, surface: pygame.Surface, fonts: theme.Fonts) -> None:
         rect = pygame.Rect(0, 0, 440, 160)
         rect.center = surface.get_rect().center
-        _modal_card(surface, rect)
+        modal_card(surface, rect)
         draw_text(surface, fonts.large, self.title, (rect.x + 22, rect.y + 18))
         box = pygame.Rect(rect.x + 22, rect.y + 58, rect.width - 44, 40)
         prims.rounded_rect(
@@ -381,7 +382,7 @@ class ListPicker:
 
     def draw(self, surface: pygame.Surface, fonts: theme.Fonts) -> None:
         self.rect.center = surface.get_rect().center
-        _modal_card(surface, self.rect)
+        modal_card(surface, self.rect)
         draw_text(surface, fonts.large, self.title, (self.rect.x + 22, self.rect.y + 18))
         if not self.items:
             draw_text(
