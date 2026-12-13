@@ -21,6 +21,9 @@ class PartKind(StrEnum):
     SKID = "skid"
     THRUSTER = "thruster"
     HINGE = "hinge"
+    BUNGEE = "bungee"
+    BALLOON = "balloon"
+    GYRO = "gyro"
 
 
 class WheelSize(StrEnum):
@@ -112,6 +115,31 @@ class RopeSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class BungeeSpec:
+    """An elastic cord: slack when pushed, pulls back harder the further it is stretched."""
+
+    cost_per_m: float = 4.0
+    mass_per_m: float = 0.4
+    min_length: float = 0.3
+    max_length: float = 4.0
+    pull_n: float = 2_500.0
+    """Pull at double its build length; stiffness is ``pull_n / length``, so long cords are
+    softer."""
+    damping: float = 25.0
+    stretch: float = 1.0
+    """Furthest it stretches, as a fraction of its build length; beyond that it is taut."""
+
+    def cost_for(self, length: float) -> float:
+        return self.cost_per_m * length
+
+    def mass_for(self, length: float) -> float:
+        return self.mass_per_m * length
+
+    def stiffness_for(self, length: float) -> float:
+        return self.pull_n / max(length, 1e-6)
+
+
+@dataclass(frozen=True, slots=True)
 class PistonSpec:
     """A linear actuator: toggles between its build length and ``1 + extension`` times it."""
 
@@ -197,6 +225,35 @@ class HingeSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class BalloonSpec:
+    """A helium balloon tied to a node: a steady upward pull, plus air drag."""
+
+    cost: int = 40
+    mass: float = 0.3
+    lift: float = 130.0
+    """Upward force in newtons (enough to carry about 13 kg)."""
+    drag_k: float = 0.6
+    """Air drag coefficient in N·s²/m²: force ``-k |v| v`` at the node."""
+    string_m: float = 0.9
+    """Drawn string length (cosmetic)."""
+    radius_m: float = 0.3
+    """Drawn balloon radius (cosmetic)."""
+
+
+@dataclass(frozen=True, slots=True)
+class GyroSpec:
+    """A gyro stabiliser on a rigid link: turns the vehicle back to its build angle."""
+
+    cost: int = 90
+    mass: float = 4.0
+    max_torque: float = 300.0
+    gain: float = 4.0
+    """Proportional gain from angle error (rad) to commanded spin (rad/s)."""
+    max_rate: float = 3.0
+    """Top correcting spin in rad/s."""
+
+
+@dataclass(frozen=True, slots=True)
 class WheelSizeSpec:
     radius: float
     cost_scale: float
@@ -273,6 +330,8 @@ class JointStrength:
     """Pivot between a wheel and its node; when it breaks the wheel comes off."""
     rope_n: float = 4_000.0
     """Tension a rope takes before it snaps."""
+    bungee_n: float = 4_500.0
+    """Total pull through a bungee (elastic force plus its stretch limit) before it snaps."""
     skid_n: float = 9_000.0
     """Pin joints at either end of a skid plate (built to take knocks)."""
     response_s: float = 1.0 / 60.0
@@ -295,6 +354,10 @@ class JointStrength:
         return self.rope_n * self.scale
 
     @property
+    def bungee(self) -> float:
+        return self.bungee_n * self.scale
+
+    @property
     def skid(self) -> float:
         return self.skid_n * self.scale
 
@@ -315,6 +378,9 @@ class Catalog:
     skid: SkidSpec = field(default_factory=SkidSpec)
     thruster: ThrusterSpec = field(default_factory=ThrusterSpec)
     hinge: HingeSpec = field(default_factory=HingeSpec)
+    bungee: BungeeSpec = field(default_factory=BungeeSpec)
+    balloon: BalloonSpec = field(default_factory=BalloonSpec)
+    gyro: GyroSpec = field(default_factory=GyroSpec)
     joints: JointStrength = field(default_factory=JointStrength)
 
 

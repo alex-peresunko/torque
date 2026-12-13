@@ -111,11 +111,15 @@ def test_creative_parts_build_draw_and_run(app: App, monkeypatch: pytest.MonkeyP
     d.attach_wheel(front.id, WheelKind.FREE, WheelSize.SMALL)
     d.add_thruster(base.id, mid.id)
     d.add_hinge(mid.id, base.id, up.id)
+    d.connect(front.id, top.id, LinkKind.BUNGEE)
+    d.add_balloon(tail.id)
+    d.add_gyro(base.id)
 
     build = app.scene
     assert isinstance(build, BuildScene)
     build.editor.replace_design(d)
-    for k in (pygame.K_l, pygame.K_p, pygame.K_w, pygame.K_k, pygame.K_t, pygame.K_h):
+    keys = (pygame.K_l, pygame.K_p, pygame.K_w, pygame.K_k, pygame.K_t, pygame.K_h)
+    for k in (*keys, pygame.K_e, pygame.K_b, pygame.K_o):
         build.handle_event(key(k))
         frame(app)
     build.handle_event(key(pygame.K_RETURN))
@@ -172,6 +176,12 @@ def test_window_cannot_shrink_below_the_minimum(app: App) -> None:
     display = app.config.display
     assert app.screen.get_size() == (display.min_width, display.min_height)
     frame(app, 1)
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    rects = [b.rect for b in build.buttons]
+    for i, rect in enumerate(rects):  # every tool tile and button still fits, none overlap
+        assert rect.bottom <= display.min_height
+        assert rect.collidelist(rects[i + 1 :]) == -1
 
 
 def test_debris_flung_far_away_does_not_crash_drawing(app: App) -> None:

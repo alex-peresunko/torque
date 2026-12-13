@@ -24,6 +24,14 @@ def draw_tool_icon(surface: pygame.Surface, tool: Tool, rect: pygame.Rect, activ
         case Tool.ROPE:
             left, right = (rect.x + 3, rect.y + 7), (rect.right - 3, rect.y + 7)
             draw.paint_rope(surface, left, right, rect.width * 1.25, 0.6)
+        case Tool.BUNGEE:
+            draw.paint_bungee(surface, a, b, rect.width * 0.9, 0.6)
+        case Tool.BALLOON:
+            draw.paint_balloon(
+                surface, (cx + 2, rect.bottom - 1), (cx, cy - 4), half * 0.55, theme.BALLOONS[0]
+            )
+        case Tool.GYRO:
+            draw.paint_gyro(surface, (cx, cy), half - 3, 0.6, 0.6 if active else 0.0)
         case Tool.PISTON:
             draw.paint_piston(surface, a, b, rect.width * 0.55, 0.6)
         case Tool.WING:

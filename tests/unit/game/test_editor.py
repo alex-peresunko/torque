@@ -172,7 +172,8 @@ def test_issues_are_cached_and_refresh_on_change(ed: BuildEditor) -> None:
 
 def test_every_tool_has_a_unique_key() -> None:
     keys = [t.key for t in Tool]
-    assert len(keys) == len(set(keys)) == 15
+    assert len(keys) == len(set(keys)) == 18
+    assert not set(keys) & set("VGRDIX")  # build-scene keys: sound, snap, seeds, challenge
     assert [Tool.for_key(str(i)) for i in range(1, 10)] == [
         Tool.BEAM,
         Tool.SPRING,
@@ -272,3 +273,37 @@ def test_link_preview_uses_the_tool_limits(ed: BuildEditor) -> None:
     ed.tool = Tool.PISTON
     preview = ed.link_preview()
     assert preview is not None and not preview.valid
+
+
+def test_bungee_tool_draws_a_bungee(ed: BuildEditor) -> None:
+    ed.tool = Tool.BUNGEE
+    drag(ed, (0, 1), (2, 1))
+    assert [lk.kind for lk in ed.design.links] == [LinkKind.BUNGEE]
+
+
+def test_balloon_goes_on_a_node_and_is_deleted_before_it(ed: BuildEditor) -> None:
+    drag(ed, (0, 1), (2, 1))
+    ed.tool = Tool.BALLOON
+    click(ed, 3.0, 3.0)  # empty space
+    assert not ed.design.balloons and ed.message
+    click(ed, 2.0, 1.0)
+    click(ed, 2.0, 1.0)  # a second one is refused
+    assert len(ed.design.balloons) == 1 and ed.message
+    click(ed, 2.0, 1.0, RIGHT)
+    assert not ed.design.balloons and len(ed.design.nodes) == 2
+
+
+def test_gyro_needs_a_rigid_link_and_is_deleted_before_it(ed: BuildEditor) -> None:
+    ed.tool = Tool.ROPE
+    drag(ed, (0, 2), (2, 2))
+    ed.tool = Tool.GYRO
+    click(ed, 1.0, 2.0)
+    assert not ed.design.gyros and ed.message
+    ed.tool = Tool.BEAM
+    drag(ed, (0, 1), (2, 1))
+    ed.tool = Tool.GYRO
+    click(ed, 1.0, 1.0)
+    assert len(ed.design.gyros) == 1
+    ed.tool = Tool.DELETE
+    click(ed, 1.0, 1.0)
+    assert not ed.design.gyros and len(ed.design.links) == 2

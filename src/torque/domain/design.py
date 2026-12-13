@@ -1,8 +1,9 @@
-"""Serialisable vehicle design: nodes joined by links, with wheels, thrusters and hinges.
+"""Serialisable vehicle design: nodes joined by links, with wheels, thrusters, hinges,
+balloons and gyros.
 
 A design is pure data plus small editing helpers. It is always referentially
-consistent: links and wheels only reference existing nodes, thrusters sit on rigid links
-and hinges join two rigid links at a node they share. Gameplay rules
+consistent: links, wheels and balloons only reference existing nodes, thrusters and gyros
+sit on rigid links and hinges join two rigid links at a node they share. Gameplay rules
 (budget, connectivity, ...) are checked separately in :mod:`torque.domain.validation`.
 """
 
@@ -26,6 +27,7 @@ class LinkKind(StrEnum):
     PISTON = "piston"
     WING = "wing"
     SKID = "skid"
+    BUNGEE = "bungee"
 
     @property
     def is_rigid(self) -> bool:
@@ -46,6 +48,8 @@ class LinkKind(StrEnum):
                 return catalog.wing
             case LinkKind.SKID:
                 return catalog.skid
+            case LinkKind.BUNGEE:
+                return catalog.bungee
 
 
 _RIGID = frozenset({LinkKind.BEAM, LinkKind.WING, LinkKind.SKID})
@@ -107,6 +111,14 @@ class Hinge(_Part):
     """Angle the hinge drives ``link_b`` to, relative to ``link_a``, when toggled on."""
 
 
+class Balloon(_Part):
+    node: int
+
+
+class Gyro(_Part):
+    link: int
+
+
 class VehicleDesign(_Model):
     schema_version: int = SCHEMA_VERSION
     name: str = "untitled"
@@ -115,6 +127,8 @@ class VehicleDesign(_Model):
     wheels: list[Wheel] = Field(default_factory=list)
     thrusters: list[Thruster] = Field(default_factory=list)
     hinges: list[Hinge] = Field(default_factory=list)
+    balloons: list[Balloon] = Field(default_factory=list)
+    gyros: list[Gyro] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_references(self) -> Self:
@@ -133,7 +147,14 @@ class VehicleDesign(_Model):
         for wheel in self.wheels:
             if wheel.node not in known:
                 raise ValueError(f"wheel {wheel.id} references a missing node")
+        for balloon in self.balloons:
+            if balloon.node not in known:
+                raise ValueError(f"balloon {balloon.id} references a missing node")
         links = {lk.id: lk for lk in self.links}
+        for g in self.gyros:
+            lk = links.get(g.link)
+            if lk is None or not lk.kind.is_rigid:
+                raise ValueError(f"gyro {g.id} must sit on a rigid link")
         for t in self.thrusters:
             lk = links.get(t.link)
             if lk is None or not lk.kind.is_rigid:
@@ -178,6 +199,12 @@ class VehicleDesign(_Model):
     def hinge_at(self, node_id: int) -> Hinge | None:
         return next((h for h in self.hinges if h.node == node_id), None)
 
+    def balloon_on(self, node_id: int) -> Balloon | None:
+        return next((b for b in self.balloons if b.node == node_id), None)
+
+    def gyro_on(self, link_id: int) -> Gyro | None:
+        return next((g for g in self.gyros if g.link == link_id), None)
+
     def rigid_links_of(self, node_id: int) -> list[Link]:
         return [lk for lk in self.links_of(node_id) if lk.kind.is_rigid]
 
@@ -206,6 +233,8 @@ class VehicleDesign(_Model):
             total += base * catalog.wheel_sizes[w.size].cost_scale
         total += len(self.thrusters) * catalog.thruster.cost
         total += len(self.hinges) * catalog.hinge.cost
+        total += len(self.balloons) * catalog.balloon.cost
+        total += len(self.gyros) * catalog.gyro.cost
         return math.ceil(total)
 
     def mass(self, catalog: Catalog = DEFAULT_CATALOG) -> float:
@@ -219,6 +248,8 @@ class VehicleDesign(_Model):
             total += wheel_mass(w, catalog)
         total += len(self.thrusters) * catalog.thruster.mass
         total += len(self.hinges) * catalog.hinge.mass
+        total += len(self.balloons) * catalog.balloon.mass
+        total += len(self.gyros) * catalog.gyro.mass
         return total
 
     # ---- editing -------------------------------------------------------------------------
@@ -230,6 +261,8 @@ class VehicleDesign(_Model):
             *self.wheels,
             *self.thrusters,
             *self.hinges,
+            *self.balloons,
+            *self.gyros,
         ]
         ids = [p.id for p in parts]
         return max(ids, default=0) + 1
@@ -322,6 +355,26 @@ class VehicleDesign(_Model):
         hinge.swing_deg = -hinge.swing_deg
         return hinge
 
+    def add_balloon(self, node_id: int) -> Balloon:
+        """Tie a balloon to a node (one per node)."""
+        self.node(node_id)
+        if self.balloon_on(node_id) is not None:
+            raise DesignError("that node already has a balloon")
+        balloon = Balloon(id=self._next_id(), node=node_id)
+        self.balloons.append(balloon)
+        return balloon
+
+    def add_gyro(self, link_id: int) -> Gyro:
+        """Mount a gyro stabiliser on a rigid link (one per link)."""
+        lk = self.link(link_id)
+        if not lk.kind.is_rigid:
+            raise DesignError("gyros need a rigid link (beam, wing or skid)")
+        if self.gyro_on(link_id) is not None:
+            raise DesignError("that link already has a gyro")
+        gyro = Gyro(id=self._next_id(), link=link_id)
+        self.gyros.append(gyro)
+        return gyro
+
     def change_ballast(self, node_id: int, delta: int, catalog: Catalog = DEFAULT_CATALOG) -> None:
         n = self.node(node_id)
         n.ballast = max(0, min(catalog.ballast.max_units, n.ballast + delta))
@@ -334,10 +387,11 @@ class VehicleDesign(_Model):
         self.hinges = [h for h in self.hinges if h.node != node_id]
         self.links = [lk for lk in self.links if node_id not in (lk.a, lk.b)]
         self.wheels = [w for w in self.wheels if w.node != node_id]
+        self.balloons = [b for b in self.balloons if b.node != node_id]
         self.nodes.remove(node)
 
     def remove_link(self, link_id: int) -> None:
-        """Remove a link and the thruster or hinges mounted on it."""
+        """Remove a link and the thruster, gyro or hinges mounted on it."""
         self._drop_link_attachments(link_id)
         self.links = [lk for lk in self.links if lk.id != link_id]
 
@@ -350,8 +404,15 @@ class VehicleDesign(_Model):
     def remove_hinge(self, hinge_id: int) -> None:
         self.hinges = [h for h in self.hinges if h.id != hinge_id]
 
+    def remove_balloon(self, balloon_id: int) -> None:
+        self.balloons = [b for b in self.balloons if b.id != balloon_id]
+
+    def remove_gyro(self, gyro_id: int) -> None:
+        self.gyros = [g for g in self.gyros if g.id != gyro_id]
+
     def _drop_link_attachments(self, link_id: int) -> None:
         self.thrusters = [t for t in self.thrusters if t.link != link_id]
+        self.gyros = [g for g in self.gyros if g.link != link_id]
         self.hinges = [h for h in self.hinges if link_id not in (h.link_a, h.link_b)]
 
 

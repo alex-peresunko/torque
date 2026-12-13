@@ -186,6 +186,20 @@ FLAME_OUTER: Color = (255, 128, 48)
 FLAME_INNER: Color = (255, 236, 150)
 HINGE: Color = (60, 70, 88)
 HINGE_RING: Color = ACCENT
+BUNGEE: Color = (228, 70, 96)
+BUNGEE_DARK: Color = (110, 26, 44)
+BUNGEE_STRIPE: Color = (40, 40, 48)
+BALLOONS: tuple[Color, ...] = (
+    (236, 72, 84),
+    (250, 196, 60),
+    (76, 168, 240),
+    (236, 110, 196),
+    (110, 210, 130),
+)
+BALLOON_STRING: Color = (220, 224, 232)
+GYRO: Color = (54, 64, 84)
+GYRO_RING: Color = (140, 120, 255)
+GYRO_ROTOR: Color = (214, 222, 240)
 
 
 def lerp_color(a: Color, b: Color, t: float) -> Color:

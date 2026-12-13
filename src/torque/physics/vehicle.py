@@ -1,5 +1,5 @@
 """Runtime vehicle: pymunk bodies and joints built from a design, plus battery, motors,
-actuators (thrusters, pistons, hinges), wing aerodynamics and breaking.
+actuators (thrusters, pistons, hinges), gyros, balloons, wing aerodynamics and breaking.
 
 Created by :class:`torque.physics.factory.VehicleFactory`. Call :meth:`Vehicle.before_step`
 before and :meth:`Vehicle.after_step` after every physics step.
@@ -49,6 +49,20 @@ class LinkPart:
     aero_k: float = 0.0
     """Wing coefficient times span (N·s²/m²); 0 for links that ignore the air."""
     piston: PistonDrive | None = None
+    cord: BungeeCord | None = None
+
+
+@dataclass(slots=True, eq=False)
+class BungeeCord:
+    """A bungee's elastic element. Its damping only acts while the cord is stretched."""
+
+    spring: pymunk.DampedSpring
+    damping: float
+
+    def update(self) -> None:
+        a, b = self.spring.a.position, self.spring.b.position
+        taut = (b - a).length > self.spring.rest_length
+        self.spring.damping = self.damping if taut else 0.0
 
 
 @dataclass(slots=True, eq=False)
@@ -99,6 +113,38 @@ class HingePart:
 
 
 @dataclass(slots=True, eq=False)
+class BalloonPart:
+    """A steady upward pull on a node, with air drag. It has no body or shape of its own."""
+
+    balloon_id: int
+    node_id: int
+    lift: float
+    drag_k: float
+
+
+@dataclass(slots=True, eq=False)
+class GyroPart:
+    """Turns its link back toward the world angle it was built at, against the static body."""
+
+    gyro_id: int
+    link_id: int
+    motor: pymunk.SimpleMotor
+    target_angle: float
+    max_torque: float
+    gain: float
+    max_rate: float
+    active: bool = True
+    """False once its link broke."""
+    effort: float = 0.0
+    """Torque used in the last step as a fraction of its maximum (for drawing)."""
+
+    def error(self) -> float:
+        """Signed angle from the target, wrapped to (-pi, pi]."""
+        delta = self.motor.b.angle - self.target_angle
+        return math.atan2(math.sin(delta), math.cos(delta))
+
+
+@dataclass(slots=True, eq=False)
 class WheelPart:
     wheel_id: int
     node_id: int
@@ -136,6 +182,8 @@ class Vehicle:
         joint_response_s: float = 0.0,
         thrusters: dict[int, ThrusterPart] | None = None,
         hinges: dict[int, HingePart] | None = None,
+        balloons: dict[int, BalloonPart] | None = None,
+        gyros: dict[int, GyroPart] | None = None,
     ) -> None:
         self._space = space
         self.nodes = nodes
@@ -143,6 +191,8 @@ class Vehicle:
         self.wheels = wheels
         self.thrusters = thrusters or {}
         self.hinges = hinges or {}
+        self.balloons = balloons or {}
+        self.gyros = gyros or {}
         self.thrust = False
         """True while the thrust key is held."""
         self.actuators_on = False
@@ -265,8 +315,11 @@ class Vehicle:
     def before_step(self, dt: float) -> None:
         """Apply per-step forces: rolling resistance, thrust, wing lift and actuator drives."""
         self._apply_rolling_resistance(dt)
+        self._slacken_cords()
         self._apply_thrust()
         self._apply_aero(dt)
+        self._apply_balloons(dt)
+        self._drive_gyros(dt)
         self._drive_pistons(dt)
         self._drive_hinges()
 
@@ -292,6 +345,34 @@ class Vehicle:
             mass = body.mass + self._node_mass(link.node_a) + self._node_mass(link.node_b)
             magnitude = min(link.aero_k * abs(vn) * v.length, mass * abs(vn) / dt * 0.5)
             body.apply_force_at_world_point(n * (-math.copysign(magnitude, vn)), body.position)
+
+    def _slacken_cords(self) -> None:
+        for link in self.links.values():
+            if link.cord is not None and not link.broken:
+                link.cord.update()
+
+    def _apply_balloons(self, dt: float) -> None:
+        """Lift straight up, plus quadratic drag clamped so it can't reverse the node."""
+        for b in self.balloons.values():
+            body = self.nodes[b.node_id].body
+            v = body.velocity
+            speed = v.length
+            fx, fy = 0.0, b.lift
+            if speed > 0.0:
+                drag = min(b.drag_k * speed * speed, body.mass * speed / dt * 0.5)
+                fx -= v.x / speed * drag
+                fy -= v.y / speed * drag
+            body.apply_force_at_world_point((fx, fy), body.position)
+
+    def _drive_gyros(self, dt: float) -> None:
+        powered = self.has_energy
+        for g in self.gyros.values():
+            if not g.active:
+                continue
+            spin = max(-g.max_rate, min(g.max_rate, -g.gain * g.error()))
+            # pymunk's SimpleMotor drives b.w - a.w toward -rate; a is the static body
+            g.motor.rate = -spin
+            g.motor.max_force = g.max_torque if powered else 0.0
 
     def _node_mass(self, node_id: int) -> float:
         return self.nodes[node_id].body.mass
@@ -359,6 +440,11 @@ class Vehicle:
                 axis = (b.position - a.position).normalized()
                 rate = (b.velocity - a.velocity).dot(axis)
                 used += abs(drive.joint.impulse * rate)
+        for g in self.gyros.values():
+            if g.active:
+                torque = g.motor.impulse / dt
+                g.effort = min(1.0, abs(torque) / g.max_torque) if g.max_torque else 0.0
+                used += abs(g.motor.impulse * g.motor.b.angular_velocity)
         used += sum(t.power_w * dt for t in self.thrusters.values() if t.firing)
         self.energy_j = max(0.0, self.energy_j - used)
         if not self.has_energy:
@@ -375,7 +461,7 @@ class Vehicle:
         for link in self.links.values():
             if link.broken:
                 continue
-            force = sum(j.impulse for j in link.extra) / dt
+            force = sum(abs(j.impulse) for j in link.extra) / dt
             force += max((j.impulse / dt for j in link.joints), default=0.0)
             link.load += (force - link.load) * k
             link.stress = link.load / min(link.break_force, link.yield_force)
@@ -413,6 +499,11 @@ class Vehicle:
             if h.active and link.link_id in (h.link_a, h.link_b):
                 h.active = False
                 self._space.remove(h.motor, h.limit)
+        for g in self.gyros.values():
+            if g.active and g.link_id == link.link_id:
+                g.active = False
+                g.effort = 0.0
+                self._space.remove(g.motor)
 
     def _rehome_motors(self) -> None:
         """Re-attach motors whose reaction beam broke to another intact beam, or remove them."""

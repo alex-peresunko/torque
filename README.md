@@ -1,7 +1,7 @@
 # Torque
 
-Build a vehicle from beams, springs, ropes, pistons, wings, skids, wheels of three sizes,
-motors, rocket thrusters and motor hinges, then see how far it gets over
+Build a vehicle from beams, springs, ropes, bungee cords, pistons, wings, skids, wheels of three
+sizes, motors, rocket thrusters, motor hinges, balloons and gyros, then see how far it gets over
 endless, procedurally generated rough terrain. It is a 2D game with realistic rigid-body physics
 (pymunk), drawn in a clean flat-vector style with pygame-ce. Its sound effects are synthesised in code
 at startup, so the game ships no audio files.
@@ -29,12 +29,13 @@ Designs and best scores are saved under `~/.torque/`. Set `TORQUE_HOME` to use a
 | Input | Action |
 |---|---|
 | `1`–`9` / toolbar | Beam, Spring, Node, Wheel, Motor wheel, Ballast, Core, Move, Delete |
-| `L` `P` `W` `K` | Rope, Piston, Wing, Skid |
-| `T` `H` | Thruster, Motor hinge |
+| `L` `E` `P` `W` `K` | Rope, Bungee, Piston, Wing, Skid |
+| `T` `H` `B` `O` | Thruster, Motor hinge, Balloon, Gyro |
 | Drag (link tools) | Connect two nodes. Dragging to empty space creates a node there |
 | Click a wheel again | Cycle its size: S, M, L |
 | Thruster | Click a beam near the end it should push toward; click again to flip |
 | Hinge | Click a node where two beams meet, nearer the arm that should swing; click again to flip |
+| Balloon / Gyro | Click a node to tie a balloon to it / click a beam to mount a gyro on it |
 | Right-click | Delete the part under the cursor (Ballast tool: remove 10 kg) |
 | `G` | Toggle grid snap |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |

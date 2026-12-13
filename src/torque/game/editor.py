@@ -25,6 +25,7 @@ class Tool(StrEnum):
     BEAM = "beam"
     SPRING = "spring"
     ROPE = "rope"
+    BUNGEE = "bungee"
     PISTON = "piston"
     WING = "wing"
     SKID = "skid"
@@ -35,6 +36,8 @@ class Tool(StrEnum):
     MOTOR = "motor_wheel"
     THRUSTER = "thruster"
     HINGE = "hinge"
+    BALLOON = "balloon"
+    GYRO = "gyro"
     MOVE = "move"
     DELETE = "delete"
 
@@ -70,6 +73,7 @@ _LINK_TOOLS = {
     Tool.BEAM: LinkKind.BEAM,
     Tool.SPRING: LinkKind.SPRING,
     Tool.ROPE: LinkKind.ROPE,
+    Tool.BUNGEE: LinkKind.BUNGEE,
     Tool.PISTON: LinkKind.PISTON,
     Tool.WING: LinkKind.WING,
     Tool.SKID: LinkKind.SKID,
@@ -94,6 +98,13 @@ _INFO: dict[Tool, tuple[str, str, str, str]] = {
         "L",
         "Drag between nodes to add a rope: it holds them at most this far apart "
         "and goes slack when pushed.",
+    ),
+    Tool.BUNGEE: (
+        "Bungee cord",
+        "Bungee",
+        "E",
+        "Drag between nodes to add a bungee: slack when pushed, it stretches up to double "
+        "its length and pulls back harder the further it goes.",
     ),
     Tool.PISTON: (
         "Piston",
@@ -154,6 +165,20 @@ _INFO: dict[Tool, tuple[str, str, str, str]] = {
         "H",
         "Click a node where two beams meet, nearer the arm that should swing. "
         "Click again to flip. W swings it 90° in a run.",
+    ),
+    Tool.BALLOON: (
+        "Balloon",
+        "Balloon",
+        "B",
+        "Click a node to tie a balloon to it: it lifts about 13 kg. Light vehicles "
+        "with a few balloons float.",
+    ),
+    Tool.GYRO: (
+        "Gyro",
+        "Gyro",
+        "O",
+        "Click a beam, wing or skid to mount a gyro: it turns the vehicle back to its "
+        "build angle, using the battery.",
     ),
     Tool.MOVE: ("Move", "Move", "8", "Drag a node to move it."),
     Tool.DELETE: ("Delete", "Delete", "9", "Click a part to delete it."),
@@ -310,6 +335,17 @@ class BuildEditor:
                 self.message = "Click on a node where two beams meet."
                 return
             self._place_hinge(node, x, y)
+        elif tool is Tool.BALLOON:
+            if node is None:
+                self.message = "Click on a node to tie a balloon to it."
+                return
+            self.design.add_balloon(node.id)
+        elif tool is Tool.GYRO:
+            link = self._link_at(x, y, pick_radius, rigid_only=True)
+            if link is None:
+                self.message = "Click on a beam, wing or skid to mount a gyro."
+                return
+            self.design.add_gyro(link.id)
         elif tool is Tool.BALLAST:
             if node is not None:
                 self.design.change_ballast(node.id, +1, self.catalog)
@@ -410,7 +446,10 @@ class BuildEditor:
         if node is not None:
             wheel = self.design.wheel_on(node.id)
             hinge = self.design.hinge_at(node.id)
-            if wheel is not None:
+            balloon = self.design.balloon_on(node.id)
+            if balloon is not None:
+                self.design.remove_balloon(balloon.id)
+            elif wheel is not None:
                 self.design.remove_wheel(wheel.id)
             elif hinge is not None:
                 self.design.remove_hinge(hinge.id)
@@ -421,8 +460,11 @@ class BuildEditor:
         if link is None:
             return
         thruster = self.design.thruster_on(link.id)
+        gyro = self.design.gyro_on(link.id)
         if thruster is not None:
             self.design.remove_thruster(thruster.id)
+        elif gyro is not None:
+            self.design.remove_gyro(gyro.id)
         else:
             self.design.remove_link(link.id)
 

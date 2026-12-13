@@ -10,6 +10,7 @@ for tuning.
 | Beam | 5 / m | 2 kg/m | 0.3–4.0 m | 5 kN per pin | Rigid; pinned at both ends |
 | Spring | 20 | 1 kg | 0.4–3.0 m | 4.5 kN total load | k = 4000 N/m, c = 180 N·s/m, travel ±35% of rest length |
 | Rope | 2 / m | 0.3 kg/m | 0.3–5.0 m | 4 kN tension | Holds its ends at most its build length apart; goes slack when pushed |
+| Bungee | 4 / m | 0.4 kg/m | 0.3–4.0 m | 4.5 kN total pull | Slack when pushed; when stretched pulls k·Δl with k = 2500 N / length (softer when longer), up to double its length; damped only while taut |
 | Piston | 60 | 4 kg | 0.5–3.0 m | — (yields at 6 kN) | Rigid strut; `W` extends it to 150% of its build length at 1.2 m/s, and back |
 | Wing | 15 / m | 1 kg/m | 0.5–3.0 m | 5 kN per pin | Rigid plate with air force −k·L·(v·n)·\|v\|·n, k = 8 N·s²/m³ |
 | Skid | 12 / m | 3 kg/m | 0.3–3.0 m | 9 kN per pin | Thick rigid plate, friction 0.15: slides over rocks and ledges |
@@ -17,6 +18,8 @@ for tuning.
 | Motor wheel | 80 | 5 kg | r 0.45 m | 15 kN axle | Up to 450 N·m torque, up to 14 rad/s; needs a beam, wing or skid on its node |
 | Thruster | 120 | 3 kg | on a rigid link | — | Pushes 900 N along its link while `Space` is held; draws 25 kW |
 | Motor hinge | 70 | 2 kg | on a node | — | Joins two rigid links; `W` swings the arm 90° (up to 1200 N·m, 3 rad/s) and back; holds its angle otherwise |
+| Balloon | 40 | 0.3 kg | on a node | — | Pulls the node up with 130 N (about 13 kg) and drags in the air with −0.6·\|v\|·v; one per node |
+| Gyro | 90 | 4 kg | on a rigid link | — | Turns its link back to its build angle at up to 3 rad/s with up to 300 N·m; draws \|torque × spin\|; limp with an empty battery |
 | Ballast | 5 / unit | 10 kg / unit | on a node | — | At most 5 units per node |
 
 **Wheel sizes.** Click a wheel again with its tool to cycle S → M → L. Motor torque and top
@@ -29,9 +32,9 @@ but push less hard; small ones are cheap, light and strong.
 | M | 0.45 m | 1.0 | 1.0 |
 | L | 0.70 m | 1.6 | 1.9 |
 
-Springs, ropes and pistons have no body of their own: their mass, and a hinge's, is added to
-the nodes they join. A thruster's mass is added to its link. When a link breaks, its thruster
-stops and any hinge on it is lost.
+Springs, ropes, bungees and pistons have no body of their own: their mass, and a hinge's or
+balloon's, is added to the nodes they join. A thruster's or gyro's mass is added to its link.
+When a link breaks, its thruster stops and any hinge or gyro on it is lost.
 
 **Joint strength.** Every break force lives in one tunable constant,
 `JointStrength` in `parts.py`. Its `scale` multiplies all limits at once. A joint breaks when its
@@ -41,8 +44,8 @@ take bumps and small jumps but snap joints on a hard landing from about 4–5 m.
 
 **Rules**
 - Budget: 1000.
-- The battery is shared and holds 300 kJ. Motors and hinges draw |torque × relative angular
-  speed|, pistons |force × extension speed|, thrusters a flat 25 kW while firing. With an
+- The battery is shared and holds 300 kJ. Motors, hinges and gyros draw |torque × relative
+  angular speed|, pistons |force × extension speed|, thrusters a flat 25 kW while firing. With an
   empty battery, pistons and hinges lock where they are.
 - Build area: x ∈ [−4, 4] m, y ∈ [0, 4] m.
 - Wheels may extend below y = 0 (the ground line is only a reference).

@@ -7,6 +7,7 @@ import math
 import pymunk
 
 from torque.domain.design import (
+    Gyro,
     Hinge,
     Link,
     LinkKind,
@@ -20,6 +21,9 @@ from torque.domain.design import (
 )
 from torque.domain.parts import DEFAULT_CATALOG, Catalog
 from torque.physics.vehicle import (
+    BalloonPart,
+    BungeeCord,
+    GyroPart,
     HingePart,
     LinkPart,
     NodePart,
@@ -89,6 +93,11 @@ class VehicleFactory:
 
         thrusters = {t.id: self._make_thruster(t, links[t.link]) for t in design.thrusters}
         hinges = {h.id: self._make_hinge(space, h, links) for h in design.hinges}
+        balloon = self.catalog.balloon
+        balloons = {
+            b.id: BalloonPart(b.id, b.node, balloon.lift, balloon.drag_k) for b in design.balloons
+        }
+        gyros = {g.id: self._make_gyro(space, g, links[g.link]) for g in design.gyros}
 
         return Vehicle(
             space,
@@ -101,13 +110,15 @@ class VehicleFactory:
             joint_response_s=self.catalog.joints.response_s,
             thrusters=thrusters,
             hinges=hinges,
+            balloons=balloons,
+            gyros=gyros,
         )
 
     # ---- parts ---------------------------------------------------------------------------
 
     def _bodyless_mass_per_node(self, design: VehicleDesign) -> dict[int, float]:
-        """Links without a body of their own (springs, ropes, pistons) and hinges weigh on
-        their nodes."""
+        """Links without a body of their own (springs, ropes, pistons, bungees), hinges and
+        balloons weigh on their nodes."""
         out: dict[int, float] = {}
         for lk in design.links:
             if lk.kind.is_rigid:
@@ -117,10 +128,17 @@ class VehicleFactory:
             out[lk.b] = out.get(lk.b, 0.0) + half
         for h in design.hinges:
             out[h.node] = out.get(h.node, 0.0) + self.catalog.hinge.mass
+        for b in design.balloons:
+            out[b.node] = out.get(b.node, 0.0) + self.catalog.balloon.mass
         return out
 
     def _mass_mounted_on_links(self, design: VehicleDesign) -> dict[int, float]:
-        return {t.link: self.catalog.thruster.mass for t in design.thrusters}
+        out: dict[int, float] = {}
+        for t in design.thrusters:
+            out[t.link] = out.get(t.link, 0.0) + self.catalog.thruster.mass
+        for g in design.gyros:
+            out[g.link] = out.get(g.link, 0.0) + self.catalog.gyro.mass
+        return out
 
     def _make_node(
         self,
@@ -194,6 +212,8 @@ class VehicleFactory:
                 return self._make_rope(space, link, a, b)
             case LinkKind.PISTON:
                 return self._make_piston(space, link, a, b)
+            case LinkKind.BUNGEE:
+                return self._make_bungee(space, link, a, b)
 
     def _make_rigid(
         self,
@@ -274,6 +294,34 @@ class VehicleFactory:
             rest_length=rest,
         )
 
+    def _make_bungee(
+        self, space: pymunk.Space, link: Link, a: pymunk.Body, b: pymunk.Body
+    ) -> LinkPart:
+        """Slack below its build length; above it a spring pulls back, up to a hard limit."""
+        spec = self.catalog.bungee
+        rest = (b.position - a.position).length
+        stiffness = spec.stiffness_for(rest)
+
+        def pull(_spring: pymunk.DampedSpring, dist: float) -> float:
+            # pymunk's convention: positive force pushes the ends apart
+            return -stiffness * (dist - rest) if dist > rest else 0.0
+
+        cord = pymunk.DampedSpring(a, b, (0, 0), (0, 0), rest, stiffness, spec.damping)
+        cord.force_func = pull
+        limit = pymunk.SlideJoint(a, b, (0, 0), (0, 0), 0.0, rest * (1 + spec.stretch))
+        space.add(cord, limit)
+        return LinkPart(
+            link_id=link.id,
+            kind=LinkKind.BUNGEE,
+            node_a=link.a,
+            node_b=link.b,
+            break_force=self.catalog.joints.bungee,
+            joints=[limit],
+            extra=[cord],
+            rest_length=rest,
+            cord=BungeeCord(cord, spec.damping),
+        )
+
     def _make_piston(
         self, space: pymunk.Space, link: Link, a: pymunk.Body, b: pymunk.Body
     ) -> LinkPart:
@@ -330,6 +378,22 @@ class VehicleFactory:
             swing,
             spec.max_torque,
             spec.rate,
+        )
+
+    def _make_gyro(self, space: pymunk.Space, gyro: Gyro, link: LinkPart) -> GyroPart:
+        spec = self.catalog.gyro
+        assert link.body is not None, "gyros sit on rigid links"
+        motor = pymunk.SimpleMotor(space.static_body, link.body, 0.0)
+        motor.max_force = spec.max_torque
+        space.add(motor)
+        return GyroPart(
+            gyro.id,
+            gyro.link,
+            motor,
+            link.body.angle,
+            spec.max_torque,
+            spec.gain,
+            spec.max_rate,
         )
 
     def _make_wheel(

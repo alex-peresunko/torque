@@ -613,25 +613,135 @@ def paint_core(surface: pygame.Surface, center: Point, radius_px: float, angle: 
     prims.circle(surface, shine, r * 0.13, theme.VISOR_SHINE)
 
 
+def _sag_points(a: Point, b: Point, rest_px: float) -> list[Point]:
+    """A cable from ``a`` to ``b`` bowing downward on screen when shorter than ``rest_px``."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    span = math.hypot(dx, dy)
+    sag = math.sqrt(max(0.0, rest_px * rest_px - span * span)) * 0.5
+    steps = 12 if sag > 1 else 1
+    return [
+        (a[0] + dx * t, a[1] + dy * t + sag * 4 * t * (1 - t))
+        for t in (i / steps for i in range(steps + 1))
+    ]
+
+
 def paint_rope(
     surface: pygame.Surface, a: Point, b: Point, rest_px: float, scale: float = 1.0
 ) -> None:
     """A cable that sags (bows downward on screen) when its ends are closer than its length."""
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    span = math.hypot(dx, dy)
-    if span < 1:
+    if math.hypot(b[0] - a[0], b[1] - a[1]) < 1:
         return
-    sag = math.sqrt(max(0.0, rest_px * rest_px - span * span)) * 0.5
-    steps = 12 if sag > 1 else 1
-    points = [
-        (a[0] + dx * t, a[1] + dy * t + sag * 4 * t * (1 - t))
-        for t in (i / steps for i in range(steps + 1))
-    ]
+    points = _sag_points(a, b, rest_px)
     width = max(2.0, 3.2 * scale)
     prims.polyline(surface, points, width + 2, theme.ROPE_DARK)
     prims.polyline(surface, points, width, theme.ROPE)
     for p in (a, b):
         prims.circle(surface, p, width * 0.9, theme.ROPE_DARK)
+
+
+def paint_bungee(
+    surface: pygame.Surface, a: Point, b: Point, rest_px: float, scale: float = 1.0
+) -> None:
+    """A striped rubber cord: sags when slack, thins out as it stretches."""
+    span = math.hypot(b[0] - a[0], b[1] - a[1])
+    if span < 1:
+        return
+    stretch = max(1.0, span / max(rest_px, 1.0))
+    width = max(2.0, 4.2 * scale / math.sqrt(stretch))
+    points = _sag_points(a, b, rest_px)
+    prims.polyline(surface, points, width + 2, theme.BUNGEE_DARK)
+    prims.polyline(surface, points, width, theme.BUNGEE)
+    stripes = max(2, round(span / max(6.0, 12 * scale)))
+    for k in range(stripes):
+        t = (k + 0.5) / stripes
+        i = min(len(points) - 2, int(t * (len(points) - 1)))
+        f = t * (len(points) - 1) - i
+        p, q = points[i], points[i + 1]
+        c = (p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f)
+        prims.circle(surface, c, width * 0.42, theme.BUNGEE_STRIPE)
+    for p in (a, b):
+        prims.circle(surface, p, width * 0.95, theme.BUNGEE_DARK)
+
+
+def paint_balloon(
+    surface: pygame.Surface,
+    anchor: Point,
+    center: Point,
+    radius_px: float,
+    color: theme.Color,
+) -> None:
+    """A balloon at ``center`` on a gently curved string down to ``anchor``."""
+    r = max(5.0, radius_px)
+    knot = (center[0], center[1] + r * 1.12)
+    dx, dy = knot[0] - anchor[0], knot[1] - anchor[1]
+    length = math.hypot(dx, dy) or 1.0
+    nx, ny = -dy / length, dx / length
+    string = [
+        (
+            anchor[0] + dx * t + nx * math.sin(t * math.pi * 2) * r * 0.18,
+            anchor[1] + dy * t + ny * math.sin(t * math.pi * 2) * r * 0.18,
+        )
+        for t in (i / 10 for i in range(11))
+    ]
+    prims.polyline(surface, string, max(1.0, r * 0.08), theme.BALLOON_STRING)
+    prims.polygon(
+        surface,
+        [
+            (knot[0], knot[1] - r * 0.2),
+            (knot[0] - r * 0.16, knot[1] + r * 0.08),
+            (knot[0] + r * 0.16, knot[1] + r * 0.08),
+        ],
+        theme.shade(color, 0.7),
+    )
+    # a little fuller at the bottom than the top (screen y grows down)
+    outline = [
+        (
+            center[0] + math.cos(t) * r * 0.9,
+            center[1] + math.sin(t) * r * (1.05 + 0.08 * math.sin(t)),
+        )
+        for t in (i * math.tau / 28 for i in range(28))
+    ]
+    prims.polygon(surface, outline, theme.shade(color, 0.72))
+    inner = [
+        (center[0] + (x - center[0]) * 0.88, center[1] + (y - center[1]) * 0.88 - r * 0.04)
+        for x, y in outline
+    ]
+    prims.polygon(surface, inner, color)
+    prims.circle(
+        surface, (center[0] - r * 0.32, center[1] - r * 0.4), r * 0.2, (*theme.HIGHLIGHT, 150)
+    )
+
+
+def paint_gyro(
+    surface: pygame.Surface,
+    center: Point,
+    radius_px: float,
+    spin: float,
+    effort: float = 0.0,
+) -> None:
+    """A gimballed rotor: a dark disc, a ring that glows with effort and a spinning bar."""
+    r = max(6.0, radius_px)
+    if effort > 0.05:
+        glow = prims.radial_glow(round(r * 1.8), theme.GYRO_RING, round(140 * min(1.0, effort)))
+        surface.blit(glow, glow.get_rect(center=(round(center[0]), round(center[1]))))
+    prims.circle(
+        surface,
+        center,
+        r,
+        theme.GYRO,
+        outline=theme.lerp_color(theme.shade(theme.GYRO_RING, 0.7), theme.GYRO_RING, effort),
+        outline_width=max(2, round(r * 0.2)),
+    )
+    bar = r * 0.62
+    dx, dy = math.cos(spin) * bar, math.sin(spin) * bar * 0.45
+    prims.line(
+        surface,
+        (center[0] - dx, center[1] - dy),
+        (center[0] + dx, center[1] + dy),
+        max(2.0, r * 0.28),
+        theme.GYRO_ROTOR,
+    )
+    prims.circle(surface, center, max(1.5, r * 0.2), theme.GYRO_RING)
 
 
 def paint_piston(
@@ -866,6 +976,7 @@ def _draw_contact_shadow(
 
 _LINK_ORDER = (
     LinkKind.ROPE,
+    LinkKind.BUNGEE,
     LinkKind.SPRING,
     LinkKind.PISTON,
     LinkKind.BEAM,
@@ -877,6 +988,44 @@ _PISTON_CYLINDER = 0.55
 """Cylinder length as a fraction of the piston's build length."""
 _THRUSTER_HALF_M = 0.3
 _HINGE_RADIUS_M = 0.17
+_GYRO_RADIUS_M = 0.2
+_GYRO_AT = 0.28
+"""Where a gyro sits along its link (from end ``a``), clear of a thruster at the middle."""
+
+
+def _gyro_spin() -> float:
+    return pygame.time.get_ticks() / 1000 * 9.0
+
+
+def _balloon_color(balloon_id: int) -> theme.Color:
+    return theme.BALLOONS[balloon_id % len(theme.BALLOONS)]
+
+
+def _balloon_center(anchor: Point, velocity: Point, catalog: Catalog) -> Point:
+    """World centre of a balloon over its node, leaning back against the node's motion."""
+    spec = catalog.balloon
+    lx, ly = -velocity[0] * 0.08, 1.0 - velocity[1] * 0.04
+    n = math.hypot(lx, ly) or 1.0
+    reach = spec.string_m + spec.radius_m
+    return (anchor[0] + lx / n * reach, anchor[1] + max(0.2, ly / n) * reach)
+
+
+def _paint_balloons(
+    surface: pygame.Surface,
+    camera: Camera,
+    balloons: Sequence[tuple[int, Point, Point]],
+    catalog: Catalog,
+) -> None:
+    """Each balloon given as ``(id, node position, node velocity)`` in world units."""
+    for balloon_id, anchor, velocity in balloons:
+        center = _balloon_center(anchor, velocity, catalog)
+        paint_balloon(
+            surface,
+            camera.world_to_screen(*anchor),
+            camera.world_to_screen(*center),
+            camera.scale(catalog.balloon.radius_m),
+            _balloon_color(balloon_id),
+        )
 
 
 def _link_width(kind: LinkKind, camera: Camera, catalog: Catalog) -> float:
@@ -915,6 +1064,8 @@ def _paint_link(
             paint_spring(surface, a, b, zoom)
         case LinkKind.ROPE:
             paint_rope(surface, a, b, rest_px, zoom)
+        case LinkKind.BUNGEE:
+            paint_bungee(surface, a, b, rest_px, zoom)
         case LinkKind.PISTON:
             paint_piston(surface, a, b, rest_px * _PISTON_CYLINDER, zoom)
 
@@ -929,6 +1080,7 @@ def draw_vehicle(
     height: HeightFn | None = None,
 ) -> None:
     zoom = _zoom(camera.ppm, 60.0)
+    _draw_vehicle_balloons(surface, camera, vehicle)
     if height is not None:
         for wheel in vehicle.wheels.values():
             p = wheel.body.position
@@ -984,6 +1136,8 @@ def draw_vehicle(
             flicker=flicker,
         )
 
+    _draw_vehicle_gyros(surface, camera, vehicle)
+
     wheel_nodes = {w.node_id for w in vehicle.wheels.values() if not w.detached}
     for wheel in vehicle.wheels.values():
         wp = wheel.body.position
@@ -1022,6 +1176,32 @@ def draw_vehicle(
             paint_node(surface, center, radius)
 
 
+def _draw_vehicle_balloons(surface: pygame.Surface, camera: Camera, vehicle: Vehicle) -> None:
+    balloons: list[tuple[int, Point, Point]] = []
+    for balloon in vehicle.balloons.values():
+        body = vehicle.nodes[balloon.node_id].body
+        p, v = body.position, body.velocity
+        balloons.append((balloon.balloon_id, (p.x, p.y), (v.x, v.y)))
+    _paint_balloons(surface, camera, balloons, DEFAULT_CATALOG)
+
+
+def _draw_vehicle_gyros(surface: pygame.Surface, camera: Camera, vehicle: Vehicle) -> None:
+    spin = _gyro_spin()
+    for g in vehicle.gyros.values():
+        link = vehicle.links[g.link_id]
+        if not g.active or link.shape is None or link.body is None:
+            continue
+        a, b = link.shape.a, link.shape.b
+        local = (a.x + (b.x - a.x) * _GYRO_AT, a.y + (b.y - a.y) * _GYRO_AT)
+        paint_gyro(
+            surface,
+            camera.world_to_screen(*link.body.local_to_world(local)),
+            camera.scale(_GYRO_RADIUS_M),
+            spin,
+            g.effort,
+        )
+
+
 # ---- editable design ------------------------------------------------------------------------
 
 
@@ -1037,6 +1217,11 @@ def draw_design(
     selected_node: int | None = None,
 ) -> None:
     zoom = _zoom(camera.ppm, 60.0)
+    balloons: list[tuple[int, Point, Point]] = []
+    for balloon in design.balloons:
+        n = design.node(balloon.node)
+        balloons.append((balloon.id, (n.x, n.y), (0.0, 0.0)))
+    _paint_balloons(surface, camera, balloons, catalog)
     for wheel in design.wheels:
         n = design.node(wheel.node)
         motor = wheel.kind is WheelKind.MOTOR
@@ -1077,6 +1262,16 @@ def draw_design(
             camera.world_to_screen(b.x, b.y),
             max(8.0, camera.scale(_THRUSTER_HALF_M)),
             toward_b=t.toward == link.b,
+        )
+
+    for g in design.gyros:
+        link = design.link(g.link)
+        a, b = design.node(link.a), design.node(link.b)
+        paint_gyro(
+            surface,
+            camera.world_to_screen(a.x + (b.x - a.x) * _GYRO_AT, a.y + (b.y - a.y) * _GYRO_AT),
+            camera.scale(_GYRO_RADIUS_M),
+            0.6,
         )
 
     for wheel in design.wheels:

@@ -43,7 +43,8 @@ TOOLBAR_W = 210
 PANEL_W = 300
 _TILE_COLUMNS = 3
 _TILE_H = 50
-_TILE_GAP = 6
+_TILE_GAP = 5
+_ROW_H = 34
 _PICK_PX = 14
 _TOOLS_Y = 82
 _BUILTIN_PREFIX = "[starter] "
@@ -134,8 +135,8 @@ class BuildScene(Scene):
             self.buttons.append(button)
         rows = -(-len(Tool) // _TILE_COLUMNS)
         y = _TOOLS_Y + rows * (_TILE_H + _TILE_GAP) - _TILE_GAP
-        self._file_label_y = y + 14
-        y += 32
+        self._file_label_y = y + 12
+        y += 28
         actions: list[tuple[str, str, Callable[[], None]]] = [
             ("New", "^N", self._new),
             ("Load", "^O", self._open_load),
@@ -146,11 +147,11 @@ class BuildScene(Scene):
         ]
         half = (w - 6) // 2
         for i, (label, hint, action) in enumerate(actions):
-            rect = pygame.Rect(x + (i % 2) * (half + 6), y + (i // 2) * 36, half, 32)
+            rect = pygame.Rect(x + (i % 2) * (half + 6), y + (i // 2) * _ROW_H, half, _ROW_H - 4)
             self.buttons.append(Button(rect, label, action, hotkey_hint=hint))
-        y += -(-len(actions) // 2) * 36
+        y += -(-len(actions) // 2) * _ROW_H
         self.snap_button = Button(
-            pygame.Rect(x, y, w, 32), "Grid snap", self._toggle_snap, hotkey_hint="G"
+            pygame.Rect(x, y, w, _ROW_H - 4), "Grid snap", self._toggle_snap, hotkey_hint="G"
         )
         self.buttons.append(self.snap_button)
         self.run_button = Button(
@@ -353,6 +354,7 @@ class BuildScene(Scene):
     def _edit_state(self) -> tuple[int, str]:
         d = self.editor.design
         parts = len(d.nodes) + len(d.links) + len(d.wheels) + len(d.thrusters) + len(d.hinges)
+        parts += len(d.balloons) + len(d.gyros)
         return parts, d.model_dump_json()
 
     def _edit_sound(self, before: tuple[int, str]) -> None:
