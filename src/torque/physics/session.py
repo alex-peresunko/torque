@@ -131,6 +131,9 @@ class RunSession:
         self._progress_x = self._start_x
         self._progress_t = 0.0
         self._stopped_since: float | None = None
+        self._round_parts = self.vehicle.round_parts()
+        self.tunnel_fixes = 0
+        """Times a part that went through the ground in one step was put back on top."""
 
     # ---- read-only state -----------------------------------------------------------------
 
@@ -214,7 +217,9 @@ class RunSession:
         throttle = 1.0 if self.throttle_mode is ThrottleMode.AUTO else self.manual_throttle
         self.vehicle.set_throttle(throttle)
         self.vehicle.before_step(self.world.dt)
+        before = [(b.position.x, b.position.y) for b, _ in self._round_parts]
         self.world.step()
+        self._undo_tunnelling(before)
         self.vehicle.after_step(self.world.dt)
         self.steps += 1
         self._collect_fuel()
@@ -228,6 +233,32 @@ class RunSession:
             if self.is_over:
                 break
             self.step()
+
+    def _undo_tunnelling(self, before: list[tuple[float, float]]) -> None:
+        """Put back any node or wheel that passed through the ground line in one step.
+
+        The ground is a chain of thin segments and pymunk has no continuous collision: a part
+        moving more than its radius per step can skip the surface and fall out of the world.
+        A part's centre is never below the ground line in normal contact, so this only fires
+        on a miss: the part goes back to where its path crossed the surface and loses the
+        velocity into the ground, as if it had landed. The core landing that way ends the run.
+        """
+        terrain = self.terrain
+        for (body, radius), start in zip(self._round_parts, before, strict=True):
+            x, y = body.position
+            ground = terrain.surface_y(x)
+            if ground is None or y >= ground:
+                continue
+            hit = terrain.crossing(start, (x, y))
+            point, normal = hit if hit is not None else ((x, ground), terrain.normal_at(x))
+            body.position = (point[0] + normal[0] * radius, point[1] + normal[1] * radius)
+            vx, vy = body.velocity
+            into = vx * normal[0] + vy * normal[1]
+            if into < 0.0:
+                body.velocity = (vx - into * normal[0], vy - into * normal[1])
+            self.tunnel_fixes += 1
+            if body is self.vehicle.core.body:
+                self._core_hit = True
 
     def _collect_fuel(self) -> None:
         taken = self.fuel.collect(self.vehicle.part_positions())

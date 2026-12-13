@@ -172,3 +172,23 @@ def test_terrain_shapes_are_static_and_collide() -> None:
         world.step()
     assert abs(ball.position.y - 0.5) < 0.1
     assert abs(world.time - 2.0) < 1e-9
+
+
+def test_surface_queries_follow_the_physical_ground_line() -> None:
+    world = PhysicsWorld(PhysicsConfig())
+    stream = TerrainStream(TerrainGenerator(9, CFG), world.space)
+    stream.update(60.0)
+    for x in (3.0, 47.3, 101.9):
+        y = stream.surface_y(x)
+        assert y is not None
+        assert abs(y - stream.generator.height(x)) < 0.25
+    assert stream.surface_y(10_000.0) is None
+    nx, ny = stream.normal_at(5.0)
+    assert (nx, ny) == pytest.approx((0.0, 1.0))
+    hit = stream.crossing((5.0, 1.0), (5.2, -1.0))
+    assert hit is not None
+    (px, py), normal = hit
+    assert py == pytest.approx(0.0, abs=1e-9)
+    assert 5.0 < px < 5.2
+    assert normal == pytest.approx((0.0, 1.0))
+    assert stream.crossing((5.0, 1.0), (6.0, 0.5)) is None

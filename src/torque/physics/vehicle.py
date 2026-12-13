@@ -196,6 +196,13 @@ class Vehicle:
         self.energy_j = min(self.battery_capacity_j, self.energy_j + gained)
         self._apply_motor_commands()
 
+    def round_parts(self) -> list[tuple[pymunk.Body, float]]:
+        """Every node and wheel body with its collision radius, core first."""
+        parts = [(self.core.body, self.core.shape.radius)]
+        parts += [(n.body, n.shape.radius) for n in self.nodes.values() if not n.is_core]
+        parts += [(w.body, w.shape.radius) for w in self.wheels.values()]
+        return parts
+
     def part_positions(self) -> list[tuple[float, float]]:
         """Centres of every node and wheel, attached or not (fuel pickups)."""
         bodies = [n.body for n in self.nodes.values()] + [w.body for w in self.wheels.values()]
