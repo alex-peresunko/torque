@@ -18,6 +18,9 @@ from torque.physics.terrain import TerrainGenerator, TerrainStream
 from torque.physics.vehicle import Vehicle
 from torque.physics.world import CollisionType, PhysicsWorld
 
+_MAX_IMPACTS = 64
+"""Cap on queued impacts, in case nobody drains them (headless runs)."""
+
 
 class ThrottleMode(StrEnum):
     AUTO = "auto"
@@ -101,6 +104,11 @@ class RunSession:
         self.world.space.on_collision(
             CollisionType.CORE, CollisionType.TERRAIN, begin=self._on_core_contact
         )
+        self.world.space.on_collision(
+            CollisionType.VEHICLE, CollisionType.TERRAIN, post_solve=self._on_vehicle_contact
+        )
+        self.impacts: list[float] = []
+        """Impulses (N·s) of new vehicle-terrain contacts since the last :meth:`take_impacts`."""
         self.throttle_mode = ThrottleMode.AUTO
         self.manual_throttle = 0.0
         self.result: RunResult | None = None
@@ -211,6 +219,17 @@ class RunSession:
             self.vehicle.set_throttle(0.0)
             self.vehicle.set_thrust(False)
             self.result = RunResult(self.distance, self.world.time, reason)
+
+    def take_impacts(self) -> list[float]:
+        """Return and clear the impacts recorded since the last call (for sound, effects)."""
+        impacts, self.impacts = self.impacts, []
+        return impacts
+
+    def _on_vehicle_contact(
+        self, arbiter: pymunk.Arbiter, _space: pymunk.Space, _data: Any
+    ) -> None:
+        if arbiter.is_first_contact and len(self.impacts) < _MAX_IMPACTS:
+            self.impacts.append(arbiter.total_impulse.length)
 
     def _on_core_contact(self, _arbiter: pymunk.Arbiter, _space: pymunk.Space, _data: Any) -> None:
         self._core_hit = True

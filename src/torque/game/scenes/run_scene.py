@@ -5,6 +5,7 @@ from __future__ import annotations
 import pygame
 
 from torque.domain.design import VehicleDesign
+from torque.game.audio.run_sounds import RunSounds
 from torque.game.render import prims
 from torque.game.render.backdrop import Backdrop
 from torque.game.render.camera import Camera
@@ -61,6 +62,7 @@ class RunScene(Scene):
     def _start(self) -> None:
         cfg = self.ctx.config
         self.session = RunSession(self.design, self.seed, cfg, self.ctx.catalog)
+        self.sounds = RunSounds(self.ctx.audio, self.session)
         if self._manual:
             self.session.toggle_throttle_mode()
         self.stepper = FixedStepper(cfg.physics.dt, cfg.physics.max_substeps)
@@ -92,6 +94,8 @@ class RunScene(Scene):
                 self._manual = mode is ThrottleMode.MANUAL
             elif event.key == pygame.K_w:
                 self.session.toggle_actuators()
+            elif event.key == pygame.K_v:
+                self.ctx.audio.toggle_mute()
         elif event.type == pygame.MOUSEWHEEL:
             self.camera.zoom(1.1**event.y)
 
@@ -113,6 +117,7 @@ class RunScene(Scene):
         if zone.index > self.zone.index:
             self.zone = zone
             self.zone_age = 0.0
+            self.sounds.zone_entered()
         self.zone_age += dt
 
         result = self.session.result
@@ -123,6 +128,8 @@ class RunScene(Scene):
             )
             if self.new_best:
                 self.best_m = result.distance_m
+                self.sounds.new_best()
+        self.sounds.update(dt)
 
     def draw(self, surface: pygame.Surface) -> None:
         fonts = self.ctx.fonts

@@ -12,6 +12,7 @@ from torque.config import Config
 from torque.domain.design import VehicleDesign
 from torque.domain.parts import Catalog
 from torque.domain.persistence import DesignRepository, ScoreRepository
+from torque.game.audio.mixer import Audio
 from torque.game.ui.theme import Fonts
 
 
@@ -23,6 +24,7 @@ class GameContext:
     designs: DesignRepository
     scores: ScoreRepository
     builtin_designs: tuple[VehicleDesign, ...]
+    audio: Audio
 
 
 class Navigator(Protocol):

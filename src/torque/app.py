@@ -13,6 +13,8 @@ from torque.domain.persistence import (
     default_data_dir,
     load_builtin_designs,
 )
+from torque.game.audio import synth
+from torque.game.audio.mixer import Audio
 from torque.game.scenes.base import GameContext, Scene
 from torque.game.scenes.build_scene import BuildScene
 from torque.game.scenes.run_scene import RunScene
@@ -25,6 +27,7 @@ class App:
     def __init__(self, config: Config | None = None, catalog: Catalog = DEFAULT_CATALOG) -> None:
         self.config = config or Config()
         display = self.config.display
+        pygame.mixer.pre_init(frequency=synth.RATE, size=-16, channels=1, buffer=512)
         pygame.init()
         pygame.display.set_caption(display.title)
         flags = pygame.RESIZABLE if display.resizable else 0
@@ -39,6 +42,7 @@ class App:
             designs=DesignRepository(data_dir / "designs"),
             scores=ScoreRepository(data_dir / "scores.json"),
             builtin_designs=builtin,
+            audio=Audio(self.config.audio),
         )
         first = builtin[0].model_copy(deep=True) if builtin else VehicleDesign()
         self.build_scene = BuildScene(self.ctx, self, first)

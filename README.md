@@ -3,7 +3,8 @@
 Build a vehicle from beams, springs, ropes, pistons, wings, skids, wheels of three sizes,
 motors, rocket thrusters and motor hinges, then see how far it gets over
 endless, procedurally generated rough terrain. It is a 2D game with realistic rigid-body physics
-(pymunk), drawn in a clean flat-vector style with pygame-ce.
+(pymunk), drawn in a clean flat-vector style with pygame-ce. Its sound effects are synthesised in code
+at startup, so the game ships no audio files.
 
 | Build mode | Run mode |
 | --- | --- |
@@ -39,6 +40,7 @@ Designs and best scores are saved under `~/.torque/`. Set `TORQUE_HOME` to use a
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+S` / `Ctrl+O` / `Ctrl+N` | Save / load / new design |
 | `[` `]` / `R` | Change / randomise the terrain seed |
+| `V` | Sound on / off (also in run mode) |
 | `Enter` / `Space` | Run (only when there are no errors in the side panel) |
 
 Rules:

@@ -204,3 +204,23 @@ def test_large_wheel_radius_reaches_physics() -> None:
     d.attach_wheel(hub.id, WheelKind.FREE, WheelSize.LARGE)
     sim = make_sim(d)
     assert next(iter(sim.vehicle.wheels.values())).shape.radius == pytest.approx(0.7)
+
+
+def test_actuators_report_motion_until_they_arrive() -> None:
+    d = VehicleDesign(name="jack")
+    base = d.add_node(0.0, 0.5)
+    core = d.add_node(0.0, 1.5, is_core=True)
+    left, right = d.add_node(-1.0, 0.5), d.add_node(1.0, 0.5)
+    d.connect(left.id, right.id, LinkKind.BEAM)
+    d.connect(left.id, base.id, LinkKind.BEAM)
+    d.connect(base.id, core.id, LinkKind.PISTON)
+    d.connect(left.id, core.id, LinkKind.ROPE)
+    d.connect(right.id, core.id, LinkKind.ROPE)
+    sim = make_sim(d)
+    sim.run(0.5)
+    assert not sim.vehicle.actuators_moving()
+    sim.vehicle.toggle_actuators()
+    sim.run(0.1)
+    assert sim.vehicle.actuators_moving()
+    sim.run(1.5)
+    assert not sim.vehicle.actuators_moving()

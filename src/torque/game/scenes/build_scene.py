@@ -71,6 +71,9 @@ class BuildScene(Scene):
         self.buttons: list[Button] = []
         self.resize((display.width, display.height))
 
+    def on_enter(self) -> None:
+        self.ctx.audio.stop_loops()
+
     # ---- layout --------------------------------------------------------------------------
 
     def resize(self, size: tuple[int, int]) -> None:
@@ -190,6 +193,7 @@ class BuildScene(Scene):
             self._say(f"Save failed: {exc}", theme.ERROR)
             return
         self._say(f"Saved to {path}", theme.OK)
+        self.ctx.audio.play("confirm")
 
     def _open_load(self) -> None:
         names = [_BUILTIN_PREFIX + d.name for d in self.ctx.builtin_designs]
@@ -212,10 +216,12 @@ class BuildScene(Scene):
             return
         self.editor.replace_design(design)
         self._say(f"Loaded {design.name}.", theme.OK)
+        self.ctx.audio.play("confirm")
 
     def _run(self) -> None:
         if has_errors(self.editor.issues):
             self._say("Fix the errors listed on the right first.", theme.ERROR)
+            self.ctx.audio.play("error")
             return
         self.nav.open_run(self.editor.design, self.seed)
 
@@ -234,6 +240,7 @@ class BuildScene(Scene):
         if event.type == pygame.MOUSEBUTTONDOWN and any(
             b.handle_event(event) for b in self.buttons
         ):
+            self.ctx.audio.play("click", 0.8)
             return
         pos = getattr(event, "pos", None)
         if event.type == pygame.MOUSEWHEEL:
@@ -243,15 +250,36 @@ class BuildScene(Scene):
             return
         wx, wy = self.camera.screen_to_world(*pos)
         pick = _PICK_PX / self.camera.ppm
+        if event.type == pygame.MOUSEMOTION:
+            self.editor.pointer_move(wx, wy)
+            return
+        before = self._edit_state()
         if event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3):
             if self.viewport.collidepoint(pos):
                 self.editor.pointer_down(wx, wy, event.button, pick)
-        elif event.type == pygame.MOUSEMOTION:
-            self.editor.pointer_move(wx, wy)
         elif event.type == pygame.MOUSEBUTTONUP and event.button == LEFT:
             self.editor.pointer_up(wx, wy, event.button, pick)
+        self._edit_sound(before)
         if self.editor.message:
             self._say(self.editor.message, theme.WARN)
+
+    def _edit_state(self) -> tuple[int, str]:
+        d = self.editor.design
+        parts = len(d.nodes) + len(d.links) + len(d.wheels) + len(d.thrusters) + len(d.hinges)
+        return parts, d.model_dump_json()
+
+    def _edit_sound(self, before: tuple[int, str]) -> None:
+        """Place / remove / tweak / refuse, judged from how the design changed."""
+        parts, state = self._edit_state()
+        audio = self.ctx.audio
+        if parts > before[0]:
+            audio.play("place")
+        elif parts < before[0]:
+            audio.play("remove")
+        elif state != before[1]:
+            audio.play("select", 0.6)
+        elif self.editor.message:
+            audio.play("error", 0.7)
 
     def _handle_key(self, event: pygame.event.Event) -> None:
         key = event.key
@@ -268,7 +296,13 @@ class BuildScene(Scene):
             return
         tool = Tool.for_key(pygame.key.name(key))
         if tool is not None:
+            if tool is not self.editor.tool:
+                self.ctx.audio.play("select", 0.7)
             self.editor.tool = tool
+        elif key == pygame.K_v:
+            on = self.ctx.audio.toggle_mute()
+            self._say(f"Sound {'on' if on else 'off'}.")
+            self.ctx.audio.play("select", 0.7)
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
             self._run()
         elif key == pygame.K_g:
@@ -529,7 +563,7 @@ class BuildScene(Scene):
         for hints in (
             [("RMB", "delete"), ("Wheel", "zoom")],
             [("Ctrl|Z", "undo"), ("Ctrl|Y", "redo")],
-            [("Enter", "run"), ("Esc", "quit")],
+            [("Enter", "run"), ("V", "sound"), ("Esc", "quit")],
         ):
             draw_key_hints(surface, fonts, hints, (card.x + 14, y), theme.TEXT_DIM)
             y += 26

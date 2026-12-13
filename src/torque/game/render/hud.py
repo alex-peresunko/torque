@@ -25,6 +25,7 @@ RUN_HINTS = [
     ("R", "restart"),
     ("Esc", "build"),
     ("Wheel", "zoom"),
+    ("V", "sound"),
 ]
 THRUST_HINT = ("Space", "thrust")
 ACTUATE_HINT = ("W", "pistons / hinges")

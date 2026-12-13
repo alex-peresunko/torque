@@ -199,6 +199,22 @@ class Vehicle:
     def has_actuators(self) -> bool:
         return bool(self.hinges) or any(lk.piston is not None for lk in self.links.values())
 
+    def actuators_moving(self) -> bool:
+        """True while some piston or hinge is still travelling toward its target."""
+        if not self.has_energy:
+            return False
+        for link in self.links.values():
+            drive = link.piston
+            if drive is not None and not link.broken:
+                target = drive.target(self.actuators_on)
+                if abs(drive.joint.distance - target) > 0.01:
+                    return True
+        for h in self.hinges.values():
+            target = h.rest_angle + (h.swing if self.actuators_on else 0.0)
+            if h.active and abs(target - h.relative_angle()) > 0.05:
+                return True
+        return False
+
     def core_has_drive(self) -> bool:
         """True while some working motor is still structurally connected to the core."""
         reachable = self._nodes_reachable_from(self.core.node_id)
