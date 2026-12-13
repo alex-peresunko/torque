@@ -54,28 +54,54 @@ class BuildScene(Scene):
     def __init__(self, ctx: GameContext, nav: Navigator, design: VehicleDesign) -> None:
         super().__init__(ctx, nav)
         display = ctx.config.display
-        self.width, self.height = display.width, display.height
-        self.viewport = pygame.Rect(TOOLBAR_W, 0, self.width - TOOLBAR_W - PANEL_W, self.height)
         area = ctx.config.rules.build_area
         self.camera = Camera(
-            (self.viewport.x, self.viewport.y, self.viewport.width, self.viewport.height),
-            pixels_per_metre=min(
-                (self.viewport.width - 60) / (area.max_x - area.min_x),
-                (self.viewport.height - 200) / (area.max_y - area.min_y),
-            ),
+            (0, 0, 1, 1),
+            pixels_per_metre=1.0,
             center=((area.min_x + area.max_x) / 2, (area.min_y + area.max_y) / 2 - 0.3),
         )
+        self.width, self.height = 0, 0
+        self.viewport = pygame.Rect(0, 0, 0, 0)
+        self._fit_ppm = 1.0
         self.editor = BuildEditor(design, ctx.config.rules, ctx.catalog)
         self.seed = random.randrange(1, 100_000)
         self.modal: Modal | None = None
         self.status: tuple[str, theme.Color] | None = None
         self.tool_buttons: dict[Tool, Button] = {}
         self.buttons: list[Button] = []
-        self._layout_buttons()
+        self.resize((display.width, display.height))
 
     # ---- layout --------------------------------------------------------------------------
 
+    def resize(self, size: tuple[int, int]) -> None:
+        if size == (self.width, self.height):
+            return
+        self.width, self.height = size
+        self.viewport = pygame.Rect(
+            TOOLBAR_W, 0, max(1, self.width - TOOLBAR_W - PANEL_W), max(1, self.height)
+        )
+        area = self.ctx.config.rules.build_area
+        fit = max(
+            5.0,
+            min(
+                (self.viewport.width - 60) / (area.max_x - area.min_x),
+                (self.viewport.height - 200) / (area.max_y - area.min_y),
+            ),
+        )
+        zoom = self.camera.ppm / self._fit_ppm  # keep the player's zoom relative to the fit
+        self._fit_ppm = fit
+        self.camera.viewport = (
+            self.viewport.x,
+            self.viewport.y,
+            self.viewport.width,
+            self.viewport.height,
+        )
+        self.camera.ppm = fit * zoom
+        self._layout_buttons()
+
     def _layout_buttons(self) -> None:
+        self.tool_buttons.clear()
+        self.buttons.clear()
         x, w = 12, TOOLBAR_W - 24
         tile_w = (w - (_TILE_COLUMNS - 1) * _TILE_GAP) // _TILE_COLUMNS
         for i, tool in enumerate(Tool):

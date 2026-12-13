@@ -136,3 +136,39 @@ class _Keys:
 
     def __getitem__(self, k: int) -> bool:
         return k in self.held
+
+
+def test_window_resize_relays_out_both_scenes(app: App) -> None:
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    old_view = build.viewport.copy()
+    pygame.display.set_mode((1600, 900), pygame.RESIZABLE)
+    app.handle_resize()
+    assert app.screen.get_size() == (1600, 900)
+    assert build.viewport.width > old_view.width and build.viewport.height > old_view.height
+    assert build.run_button.rect.bottom == 900 - 16
+    frame(app, 2)
+
+    build.handle_event(key(pygame.K_RETURN))
+    run = app.scene
+    assert isinstance(run, RunScene)
+    assert run.camera.viewport == (0, 0, 1600, 900)
+    frame(app, 5)
+    pygame.display.set_mode((1100, 700), pygame.RESIZABLE)
+    app.handle_resize()
+    assert run.backdrop.size == (1100, 700)
+    run.session.abort()
+    frame(app, 3)
+    assert run.result_buttons[0].rect.centery > 350
+
+    run.handle_event(key(pygame.K_ESCAPE))
+    assert app.scene is build and build.width == 1100
+    frame(app, 2)
+
+
+def test_window_cannot_shrink_below_the_minimum(app: App) -> None:
+    pygame.display.set_mode((600, 400), pygame.RESIZABLE)
+    app.handle_resize()
+    display = app.config.display
+    assert app.screen.get_size() == (display.min_width, display.min_height)
+    frame(app, 1)

@@ -35,15 +35,28 @@ class RunScene(Scene):
         self.design = design.model_copy(deep=True)
         self.seed = seed
         display = ctx.config.display
-        self.backdrop = Backdrop((display.width, display.height), seed)
-        self.camera = Camera((0, 0, display.width, display.height), display.pixels_per_metre)
+        size = (display.width, display.height)
+        self.backdrop = Backdrop(size, seed)
+        self.camera = Camera((0, 0, *size), display.pixels_per_metre)
         self._manual = False
-        retry, build = results_buttons(results_card((display.width, display.height)))
+        self._results_bg: pygame.Surface | None = None
+        retry, build = results_buttons(results_card(size))
         self.result_buttons = [
             Button(retry, "Retry", self._start, hotkey_hint="R", primary=True),
             Button(build, "Build", self.nav.open_build, centered=True),
         ]
         self._start()
+
+    def resize(self, size: tuple[int, int]) -> None:
+        if size == self.backdrop.size:
+            return
+        backdrop = Backdrop(size, self.seed)
+        backdrop.time = self.backdrop.time
+        self.backdrop = backdrop
+        self.camera.viewport = (0, 0, *size)
+        retry, build = results_buttons(results_card(size))
+        self.result_buttons[0].rect, self.result_buttons[1].rect = retry, build
+        self._results_bg = None  # re-captured at the new size
 
     def _start(self) -> None:
         cfg = self.ctx.config
@@ -58,7 +71,7 @@ class RunScene(Scene):
         self.best_m = best.distance_m if best else None
         self.recorded = False
         self.new_best = False
-        self._results_bg: pygame.Surface | None = None
+        self._results_bg = None
         self.zone = self.session.terrain.generator.zone_at(x)
         self.zone_age = 99.0
 

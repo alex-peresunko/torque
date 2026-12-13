@@ -71,6 +71,10 @@ class TerrainConfig:
 class DisplayConfig:
     width: int = 1280
     height: int = 720
+    resizable: bool = True
+    min_width: int = 1024
+    min_height: int = 640
+    """Smallest window the layout is designed for (toolbar + workspace + side panel)."""
     fps: int = 60
     pixels_per_metre: float = 60.0
     title: str = "Torque"

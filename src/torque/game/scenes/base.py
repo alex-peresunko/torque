@@ -41,6 +41,9 @@ class Scene(ABC):
     def on_enter(self) -> None:  # noqa: B027 - optional hook
         """Called whenever the scene becomes active."""
 
+    def resize(self, size: tuple[int, int]) -> None:  # noqa: B027 - optional hook
+        """Lay the scene out again for a window of ``size`` pixels."""
+
     @abstractmethod
     def handle_event(self, event: pygame.event.Event) -> None: ...
 

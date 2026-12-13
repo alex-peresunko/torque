@@ -27,7 +27,8 @@ class App:
         display = self.config.display
         pygame.init()
         pygame.display.set_caption(display.title)
-        self.screen = pygame.display.set_mode((display.width, display.height))
+        flags = pygame.RESIZABLE if display.resizable else 0
+        self.screen = pygame.display.set_mode((display.width, display.height), flags)
         self.clock = pygame.time.Clock()
         data_dir = default_data_dir()
         builtin = tuple(load_builtin_designs())
@@ -48,11 +49,27 @@ class App:
 
     def open_build(self) -> None:
         self.scene = self.build_scene
+        self.scene.resize(self.screen.get_size())
         self.scene.on_enter()
 
     def open_run(self, design: VehicleDesign, seed: int) -> None:
         self.scene = RunScene(self.ctx, self, design, seed)
+        self.scene.resize(self.screen.get_size())
         self.scene.on_enter()
+
+    def handle_resize(self) -> None:
+        """The window changed size: pick up the new display surface and relayout.
+
+        Windows smaller than the layout's minimum are snapped back up to it."""
+        display = self.config.display
+        surface = pygame.display.get_surface()
+        assert surface is not None, "the display is open"
+        w, h = surface.get_size()
+        size = (max(w, display.min_width), max(h, display.min_height))
+        if size != (w, h):
+            surface = pygame.display.set_mode(size, pygame.RESIZABLE)
+        self.screen = surface
+        self.scene.resize(size)
 
     def quit(self) -> None:
         self.running = False
@@ -68,6 +85,8 @@ class App:
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
                         self.quit()
+                    elif event.type == pygame.VIDEORESIZE:
+                        self.handle_resize()
                     else:
                         self.scene.handle_event(event)
                 self.scene.update(dt)
