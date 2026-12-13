@@ -67,3 +67,22 @@ def test_rotated_respects_y_up_angles() -> None:
     # a quarter turn counter-clockwise in world space points up on screen (negative y)
     assert round(x) == 0
     assert round(y) == -10
+
+
+def test_shapes_far_off_screen_are_skipped_or_clipped() -> None:
+    surface = pygame.Surface((200, 100), pygame.SRCALPHA)
+    far = (5e7, -3e7)
+    prims.circle(surface, far, 10, (255, 0, 0))
+    prims.ring(surface, far, 10, (255, 0, 0))
+    prims.line(surface, (50, 50), far, 6, (255, 0, 0))
+    prims.line(surface, (50, 50), far, 1, (255, 0, 0))
+    prims.polygon(surface, [(10, 10), far, (40, 80)], (255, 0, 0))
+    prims.polyline(surface, [(0, 0), far, (100, 50)], 4, (255, 0, 0))
+    assert surface.get_at((50, 50)).r == 255  # the visible end was still drawn
+
+
+def test_clip_segment() -> None:
+    box = (0.0, 0.0, 10.0, 10.0)
+    assert prims.clip_segment((-5, 5), (15, 5), box) == ((0, 5), (10, 5))
+    assert prims.clip_segment((-5, -5), (-1, -1), box) is None
+    assert prims.clip_segment((2, 2), (3, 3), box) == ((2, 2), (3, 3))

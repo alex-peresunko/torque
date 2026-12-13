@@ -172,3 +172,21 @@ def test_window_cannot_shrink_below_the_minimum(app: App) -> None:
     display = app.config.display
     assert app.screen.get_size() == (display.min_width, display.min_height)
     frame(app, 1)
+
+
+def test_debris_flung_far_away_does_not_crash_drawing(app: App) -> None:
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    build.handle_event(key(pygame.K_RETURN))
+    run = app.scene
+    assert isinstance(run, RunScene)
+    frame(app, 5)
+    vehicle = run.session.vehicle
+    link = next(lk for lk in vehicle.links.values() if lk.body is not None)
+    vehicle._break(link)
+    assert link.body is not None
+    link.body.position = (vehicle.position[0] + 4_000.0, vehicle.position[1] + 3_000.0)
+    wheel = next(iter(vehicle.wheels.values()))
+    vehicle._detach(wheel)
+    wheel.body.position = (-50_000.0, 20_000.0)
+    run.draw(app.screen)  # used to raise OverflowError in gfxdraw

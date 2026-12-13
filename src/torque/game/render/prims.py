@@ -23,8 +23,48 @@ AnyColor = theme.Color | theme.RGBA
 _SUPERSAMPLE = 3
 
 
+_LIMIT = 16_000
+"""gfxdraw takes signed 16-bit coordinates; keep every vertex well inside that range."""
+
+
 def _ip(p: Point) -> tuple[int, int]:
-    return round(p[0]), round(p[1])
+    return (
+        round(max(-_LIMIT, min(_LIMIT, p[0]))),
+        round(max(-_LIMIT, min(_LIMIT, p[1]))),
+    )
+
+
+def _on_surface(surface: pygame.Surface, x0: float, y0: float, x1: float, y1: float) -> bool:
+    """True if the box (x0, y0)-(x1, y1) overlaps the surface at all."""
+    w, h = surface.get_size()
+    return x1 >= 0 and y1 >= 0 and x0 <= w and y0 <= h
+
+
+def clip_segment(
+    a: Point, b: Point, box: tuple[float, float, float, float]
+) -> tuple[Point, Point] | None:
+    """Liang-Barsky: the part of segment a-b inside ``box`` (x0, y0, x1, y1), or None."""
+    x0, y0, x1, y1 = box
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t0, t1 = 0.0, 1.0
+    for p, q in (
+        (-dx, a[0] - x0),
+        (dx, x1 - a[0]),
+        (-dy, a[1] - y0),
+        (dy, y1 - a[1]),
+    ):
+        if p == 0.0:
+            if q < 0.0:
+                return None
+            continue
+        r = q / p
+        if p < 0.0:
+            t0 = max(t0, r)
+        else:
+            t1 = min(t1, r)
+        if t0 > t1:
+            return None
+    return (a[0] + dx * t0, a[1] + dy * t0), (a[0] + dx * t1, a[1] + dy * t1)
 
 
 # ---- per-frame shapes -------------------------------------------------------------------
@@ -40,6 +80,9 @@ def circle(
     outline_width: int = 1,
 ) -> None:
     """Filled AA circle with an optional outline ring."""
+    cx, cy = center
+    if not _on_surface(surface, cx - radius, cy - radius, cx + radius, cy + radius):
+        return
     x, y = _ip(center)
     r = max(1, round(radius))
     if outline is not None and outline_width > 1:
@@ -54,12 +97,19 @@ def circle(
 
 
 def ring(surface: pygame.Surface, center: Point, radius: float, color: AnyColor) -> None:
+    cx, cy = center
+    if not _on_surface(surface, cx - radius, cy - radius, cx + radius, cy + radius):
+        return
     x, y = _ip(center)
     gfxdraw.aacircle(surface, x, y, max(1, round(radius)), color)
 
 
 def polygon(surface: pygame.Surface, points: Sequence[Point], color: AnyColor) -> None:
     if len(points) < 3:
+        return
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    if not _on_surface(surface, min(xs), min(ys), max(xs), max(ys)):
         return
     pts = [_ip(p) for p in points]
     gfxdraw.filled_polygon(surface, pts, color)
@@ -88,7 +138,17 @@ def line(
     *,
     round_caps: bool = True,
 ) -> None:
-    """Thick AA line drawn as a polygon, with optional round caps."""
+    """Thick AA line drawn as a polygon, with optional round caps.
+
+    The segment is first clipped to the surface (plus a margin), so endpoints far off screen,
+    such as flying debris, never reach gfxdraw's 16-bit coordinates.
+    """
+    w, h = surface.get_size()
+    margin = width + 2
+    clipped = clip_segment(a, b, (-margin, -margin, w + margin, h + margin))
+    if clipped is None:
+        return
+    a, b = clipped
     if width <= 1.5:
         pygame.draw.aaline(surface, color, a, b)
         return
