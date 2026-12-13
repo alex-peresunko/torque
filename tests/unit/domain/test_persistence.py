@@ -3,16 +3,17 @@ from pathlib import Path
 import pytest
 
 from tests.factories import make_buggy
+from torque.config import GameRules
 from torque.domain.persistence import (
     DesignRepository,
     PersistenceError,
     ScoreRepository,
     default_data_dir,
+    load_builtin_designs,
     load_design_file,
     safe_name,
 )
-
-ASSETS = Path(__file__).parents[3] / "assets" / "designs"
+from torque.domain.validation import has_errors, validate
 
 
 def test_design_round_trip(tmp_path: Path) -> None:
@@ -37,9 +38,11 @@ def test_corrupt_design_raises(tmp_path: Path) -> None:
         load_design_file(bad)
 
 
-def test_shipped_starter_design_loads() -> None:
-    design = load_design_file(ASSETS / "starter_buggy.json")
-    assert design.core() is not None
+def test_builtin_designs_load_and_are_valid() -> None:
+    designs = load_builtin_designs()
+    assert "starter_buggy" in [d.name for d in designs]
+    for design in designs:
+        assert not has_errors(validate(design, GameRules())), design.name
 
 
 def test_scores_keep_only_best_and_persist(tmp_path: Path) -> None:

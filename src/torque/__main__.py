@@ -1,8 +1,10 @@
 """Entry point: ``uv run torque`` or ``python -m torque``."""
 
+from torque.app import App
+
 
 def main() -> None:
-    print("Torque: game loop not implemented yet.")
+    App().run()
 
 
 if __name__ == "__main__":

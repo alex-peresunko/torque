@@ -52,7 +52,14 @@ addopts = "-ra --strict-markers"
 
 [tool.coverage.run]
 source = ["torque"]
-omit = ["src/torque/game/*", "src/torque/app.py", "src/torque/__main__.py"]
+omit = [
+    "src/torque/game/scenes/*",
+    "src/torque/game/render/draw.py",
+    "src/torque/game/render/hud.py",
+    "src/torque/game/ui/*",
+    "src/torque/app.py",
+    "src/torque/__main__.py",
+]
 
 [tool.coverage.report]
 show_missing = true

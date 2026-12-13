@@ -1,0 +1,51 @@
+"""Scene contract and the shared context handed to every scene."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Protocol
+
+import pygame
+
+from torque.config import Config
+from torque.domain.design import VehicleDesign
+from torque.domain.parts import Catalog
+from torque.domain.persistence import DesignRepository, ScoreRepository
+from torque.game.ui.theme import Fonts
+
+
+@dataclass(frozen=True)
+class GameContext:
+    config: Config
+    catalog: Catalog
+    fonts: Fonts
+    designs: DesignRepository
+    scores: ScoreRepository
+    builtin_designs: tuple[VehicleDesign, ...]
+
+
+class Navigator(Protocol):
+    def open_build(self) -> None: ...
+
+    def open_run(self, design: VehicleDesign, seed: int) -> None: ...
+
+    def quit(self) -> None: ...
+
+
+class Scene(ABC):
+    def __init__(self, ctx: GameContext, nav: Navigator) -> None:
+        self.ctx = ctx
+        self.nav = nav
+
+    def on_enter(self) -> None:  # noqa: B027 - optional hook
+        """Called whenever the scene becomes active."""
+
+    @abstractmethod
+    def handle_event(self, event: pygame.event.Event) -> None: ...
+
+    @abstractmethod
+    def update(self, dt: float) -> None: ...
+
+    @abstractmethod
+    def draw(self, surface: pygame.Surface) -> None: ...

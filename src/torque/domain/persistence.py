@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 from datetime import UTC, datetime
+from importlib import resources
 from pathlib import Path
 
 from pydantic import BaseModel, Field, ValidationError
@@ -67,6 +68,16 @@ def load_design_file(path: Path) -> VehicleDesign:
         return VehicleDesign.model_validate_json(path.read_text(encoding="utf-8"))
     except (OSError, ValidationError) as exc:
         raise PersistenceError(f"cannot load design {path}: {exc}") from exc
+
+
+def load_builtin_designs() -> list[VehicleDesign]:
+    """Starter designs shipped inside the package (``torque/assets/designs``)."""
+    root = resources.files("torque") / "assets" / "designs"
+    designs = []
+    for entry in sorted(root.iterdir(), key=lambda e: e.name):
+        if entry.name.endswith(".json"):
+            designs.append(VehicleDesign.model_validate_json(entry.read_text(encoding="utf-8")))
+    return designs
 
 
 class ScoreEntry(BaseModel):

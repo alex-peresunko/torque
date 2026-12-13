@@ -1,0 +1,87 @@
+"""Run mode: simulate the vehicle over the terrain, follow it with the camera, show results."""
+
+from __future__ import annotations
+
+import pygame
+
+from torque.domain.design import VehicleDesign
+from torque.game.render.camera import Camera
+from torque.game.render.draw import draw_distance_markers, draw_terrain, draw_vehicle, make_sky
+from torque.game.render.hud import draw_hud, draw_results
+from torque.game.scenes.base import GameContext, Navigator, Scene
+from torque.physics.session import FixedStepper, RunSession, ThrottleMode
+
+_LOOK_AHEAD_M = 3.0
+
+
+class RunScene(Scene):
+    def __init__(self, ctx: GameContext, nav: Navigator, design: VehicleDesign, seed: int) -> None:
+        super().__init__(ctx, nav)
+        self.design = design.model_copy(deep=True)
+        self.seed = seed
+        display = ctx.config.display
+        self.sky = make_sky((display.width, display.height))
+        self.camera = Camera((0, 0, display.width, display.height), display.pixels_per_metre)
+        self._manual = False
+        self._start()
+
+    def _start(self) -> None:
+        cfg = self.ctx.config
+        self.session = RunSession(self.design, self.seed, cfg, self.ctx.catalog)
+        if self._manual:
+            self.session.toggle_throttle_mode()
+        self.stepper = FixedStepper(cfg.physics.dt, cfg.physics.max_substeps)
+        x, y = self.session.vehicle.position
+        self.camera.cx, self.camera.cy = x + _LOOK_AHEAD_M, y
+        self.start_x = x
+        best = self.ctx.scores.best(self.design.name, self.seed)
+        self.best_m = best.distance_m if best else None
+        self.recorded = False
+        self.new_best = False
+
+    # ---- events --------------------------------------------------------------------------
+
+    def handle_event(self, event: pygame.event.Event) -> None:
+        if event.type == pygame.KEYDOWN:
+            if event.key in (pygame.K_ESCAPE, pygame.K_b):
+                self.nav.open_build()
+            elif event.key == pygame.K_r or (event.key == pygame.K_SPACE and self.session.is_over):
+                self._start()
+            elif event.key == pygame.K_m and not self.session.is_over:
+                mode = self.session.toggle_throttle_mode()
+                self._manual = mode is ThrottleMode.MANUAL
+        elif event.type == pygame.MOUSEWHEEL:
+            self.camera.zoom(1.1**event.y)
+
+    def update(self, dt: float) -> None:
+        keys = pygame.key.get_pressed()
+        forward = keys[pygame.K_d] or keys[pygame.K_RIGHT]
+        backward = keys[pygame.K_a] or keys[pygame.K_LEFT]
+        self.session.set_manual_throttle(float(forward) - float(backward))
+
+        for _ in range(self.stepper.consume(dt)):
+            self.session.step()
+
+        x, y = self.session.vehicle.position
+        self.camera.follow((x + _LOOK_AHEAD_M, y + 0.5), dt)
+
+        result = self.session.result
+        if result is not None and not self.recorded:
+            self.recorded = True
+            self.new_best = self.ctx.scores.record(
+                self.design.name, self.seed, result.distance_m, result.time_s
+            )
+            if self.new_best:
+                self.best_m = result.distance_m
+
+    def draw(self, surface: pygame.Surface) -> None:
+        surface.blit(self.sky, (0, 0))
+        fonts = self.ctx.fonts
+        draw_terrain(surface, self.camera, self.session.terrain)
+        draw_distance_markers(surface, self.camera, self.session.terrain, fonts.small, self.start_x)
+        draw_vehicle(surface, self.camera, self.session.vehicle)
+        draw_hud(surface, fonts, self.session, self.best_m)
+        if self.session.result is not None:
+            draw_results(
+                surface, fonts, self.session.result, new_best=self.new_best, best_m=self.best_m
+            )
