@@ -36,6 +36,8 @@ class PhysicsConfig:
     iterations: int = 30
     max_substeps: int = 8
     spawn_clearance_m: float = 0.15
+    rolling_resistance: float = 0.04
+    """Rolling-resistance coefficient (Crr) applied as a braking torque on every wheel."""
 
 
 @dataclass(frozen=True, slots=True)

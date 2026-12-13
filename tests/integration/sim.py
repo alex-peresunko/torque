@@ -23,6 +23,7 @@ class Sim:
 
     def run(self, seconds: float) -> None:
         for _ in range(round(seconds / self.world.dt)):
+            self.vehicle.before_step(self.world.dt)
             self.world.step()
             self.vehicle.after_step(self.world.dt)
             self.terrain.update(self.vehicle.position[0])
@@ -35,9 +36,12 @@ def make_sim(
     seed: int = 1,
     catalog: Catalog = DEFAULT_CATALOG,
     battery_j: float = 200_000.0,
+    rolling_resistance: float = 0.04,
 ) -> Sim:
     world = PhysicsWorld(PhysicsConfig())
     stream = TerrainStream(TerrainGenerator(seed, terrain), world.space)
     stream.update(0.0)
-    vehicle = VehicleFactory(catalog).build(design, world.space, battery_j, spawn=(0.0, 0.15))
+    vehicle = VehicleFactory(catalog).build(
+        design, world.space, battery_j, spawn=(0.0, 0.15), rolling_resistance=rolling_resistance
+    )
     return Sim(world, stream, vehicle)

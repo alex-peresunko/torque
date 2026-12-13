@@ -103,3 +103,15 @@ def test_spring_suspension_compresses_under_load() -> None:
     b = sim.vehicle.nodes[spring.node_b].body.position
     assert (b - a).length < spring.rest_length
     assert not spring.broken
+
+
+def test_rolling_resistance_stops_a_coasting_vehicle() -> None:
+    sim = make_sim(make_buggy())
+    sim.vehicle.set_throttle(1.0)
+    sim.run(3.0)
+    sim.vehicle.set_throttle(0.0)
+    sim.run(30.0)
+    vx, _ = sim.vehicle.velocity
+    assert abs(vx) < 0.05
+    for w in sim.vehicle.wheels.values():
+        assert abs(w.body.angular_velocity) < 0.2

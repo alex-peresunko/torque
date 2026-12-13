@@ -39,7 +39,10 @@ class VehicleFactory:
         design: VehicleDesign,
         space: pymunk.Space,
         battery_capacity_j: float,
+        *,
         spawn: tuple[float, float] = (0.0, 0.0),
+        rolling_resistance: float = 0.0,
+        gravity: float = 9.81,
     ) -> Vehicle:
         """Build the design so that its lowest point sits at ``spawn`` (x is the design origin)."""
         dx = spawn[0]
@@ -73,7 +76,15 @@ class VehicleFactory:
             )
             wheels[w.id] = self._make_wheel(space, w, nodes[w.node].body, ref)
 
-        return Vehicle(space, nodes, links, wheels, battery_capacity_j)
+        return Vehicle(
+            space,
+            nodes,
+            links,
+            wheels,
+            battery_capacity_j,
+            rolling_resistance=rolling_resistance,
+            gravity=gravity,
+        )
 
     # ---- parts ---------------------------------------------------------------------------
 

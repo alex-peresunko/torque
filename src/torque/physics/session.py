@@ -1,0 +1,204 @@
+"""One run of a vehicle over terrain: fixed stepping, throttle modes and end-of-run rules."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+
+import pymunk
+
+from torque.config import Config
+from torque.domain.design import VehicleDesign
+from torque.domain.parts import DEFAULT_CATALOG, Catalog
+from torque.domain.validation import has_errors, validate
+from torque.physics.factory import VehicleFactory
+from torque.physics.terrain import TerrainGenerator, TerrainStream
+from torque.physics.vehicle import Vehicle
+from torque.physics.world import CollisionType, PhysicsWorld
+
+
+class ThrottleMode(StrEnum):
+    AUTO = "auto"
+    MANUAL = "manual"
+
+
+class EndReason(StrEnum):
+    CORE_HIT_GROUND = "core_hit_ground"
+    STUCK = "stuck"
+    OUT_OF_ENERGY = "out_of_energy"
+    FELL_APART = "fell_apart"
+    USER_ABORT = "user_abort"
+
+    @property
+    def description(self) -> str:
+        return _DESCRIPTIONS[self]
+
+
+_DESCRIPTIONS = {
+    EndReason.CORE_HIT_GROUND: "The driver hit the ground.",
+    EndReason.STUCK: "Stuck: no forward progress.",
+    EndReason.OUT_OF_ENERGY: "Out of energy.",
+    EndReason.FELL_APART: "The vehicle fell apart.",
+    EndReason.USER_ABORT: "Run aborted.",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class RunResult:
+    distance_m: float
+    time_s: float
+    reason: EndReason
+
+
+class InvalidDesignError(ValueError):
+    """Raised when trying to run a design that has validation errors."""
+
+
+class FixedStepper:
+    """Converts variable frame time into a whole number of fixed physics steps (ADR 0004)."""
+
+    def __init__(self, dt: float, max_substeps: int) -> None:
+        self.dt = dt
+        self.max_substeps = max_substeps
+        self._acc = 0.0
+
+    def consume(self, frame_dt: float) -> int:
+        self._acc += max(0.0, frame_dt)
+        steps = min(self.max_substeps, math.floor(self._acc / self.dt))
+        self._acc -= steps * self.dt
+        # drop time we could not simulate, so we never spiral
+        self._acc = min(self._acc, self.dt)
+        return steps
+
+
+class RunSession:
+    def __init__(
+        self,
+        design: VehicleDesign,
+        seed: int,
+        config: Config,
+        catalog: Catalog = DEFAULT_CATALOG,
+    ) -> None:
+        if has_errors(validate(design, config.rules, catalog)):
+            raise InvalidDesignError(f"design {design.name!r} has validation errors")
+        self.design = design
+        self.seed = seed
+        self.config = config
+        self.rules = config.rules
+        self.world = PhysicsWorld(config.physics)
+        self.terrain = TerrainStream(TerrainGenerator(seed, config.terrain), self.world.space)
+        self.terrain.update(0.0)
+        self.vehicle: Vehicle = VehicleFactory(catalog).build(
+            design,
+            self.world.space,
+            config.rules.battery_capacity_j,
+            spawn=(0.0, config.physics.spawn_clearance_m),
+            rolling_resistance=config.physics.rolling_resistance,
+            gravity=config.physics.gravity,
+        )
+        self.world.space.on_collision(
+            CollisionType.CORE, CollisionType.TERRAIN, begin=self._on_core_contact
+        )
+        self.throttle_mode = ThrottleMode.AUTO
+        self.manual_throttle = 0.0
+        self.result: RunResult | None = None
+        self._start_x = self.vehicle.position[0]
+        self._max_x = self._start_x
+        self._core_hit = False
+        self._had_drive = self.vehicle.core_has_drive()
+        self._progress_x = self._start_x
+        self._progress_t = 0.0
+        self._stopped_since: float | None = None
+
+    # ---- read-only state -----------------------------------------------------------------
+
+    @property
+    def time(self) -> float:
+        return self.world.time
+
+    @property
+    def distance(self) -> float:
+        return self._max_x - self._start_x
+
+    @property
+    def speed(self) -> float:
+        vx, vy = self.vehicle.velocity
+        return math.hypot(vx, vy)
+
+    @property
+    def is_over(self) -> bool:
+        return self.result is not None
+
+    # ---- control -------------------------------------------------------------------------
+
+    def toggle_throttle_mode(self) -> ThrottleMode:
+        self.throttle_mode = (
+            ThrottleMode.MANUAL if self.throttle_mode is ThrottleMode.AUTO else ThrottleMode.AUTO
+        )
+        return self.throttle_mode
+
+    def set_manual_throttle(self, value: float) -> None:
+        self.manual_throttle = max(-1.0, min(1.0, value))
+
+    def abort(self) -> None:
+        self._end(EndReason.USER_ABORT)
+
+    # ---- simulation ----------------------------------------------------------------------
+
+    def step(self) -> None:
+        """Advance one fixed physics step and evaluate end conditions."""
+        if self.is_over:
+            return
+        throttle = 1.0 if self.throttle_mode is ThrottleMode.AUTO else self.manual_throttle
+        self.vehicle.set_throttle(throttle)
+        self.vehicle.before_step(self.world.dt)
+        self.world.step()
+        self.vehicle.after_step(self.world.dt)
+        x = self.vehicle.position[0]
+        self._max_x = max(self._max_x, x)
+        self.terrain.update(x)
+        self._evaluate_end()
+
+    def run_for(self, seconds: float) -> None:
+        for _ in range(round(seconds / self.world.dt)):
+            if self.is_over:
+                break
+            self.step()
+
+    def _evaluate_end(self) -> None:
+        now = self.world.time
+        if self._core_hit:
+            self._end(EndReason.CORE_HIT_GROUND)
+            return
+
+        if self._max_x >= self._progress_x + self.rules.stuck_min_progress_m:
+            self._progress_x = self._max_x
+            self._progress_t = now
+
+        powerless_reason = None
+        if not self.vehicle.has_energy:
+            powerless_reason = EndReason.OUT_OF_ENERGY
+        elif self._had_drive and not self.vehicle.core_has_drive():
+            powerless_reason = EndReason.FELL_APART
+
+        if powerless_reason is not None and self.speed < self.rules.stopped_speed_mps:
+            if self._stopped_since is None:
+                self._stopped_since = now
+            elif now - self._stopped_since >= self.rules.stopped_grace_s:
+                self._end(powerless_reason)
+                return
+        else:
+            self._stopped_since = None
+
+        if now - self._progress_t >= self.rules.stuck_window_s:
+            self._end(EndReason.STUCK)
+
+    def _end(self, reason: EndReason) -> None:
+        if self.result is None:
+            self.vehicle.set_throttle(0.0)
+            self.result = RunResult(self.distance, self.world.time, reason)
+
+    def _on_core_contact(self, _arbiter: pymunk.Arbiter, _space: pymunk.Space, _data: Any) -> None:
+        self._core_hit = True

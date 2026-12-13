@@ -6,6 +6,7 @@ once after every physics step.
 
 from __future__ import annotations
 
+import math
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -67,6 +68,9 @@ class Vehicle:
         links: dict[int, LinkPart],
         wheels: dict[int, WheelPart],
         battery_capacity_j: float,
+        *,
+        rolling_resistance: float = 0.0,
+        gravity: float = 9.81,
     ) -> None:
         self._space = space
         self.nodes = nodes
@@ -80,6 +84,16 @@ class Vehicle:
         if len(cores) != 1:
             raise ValueError("a vehicle needs exactly one core")
         self.core = cores[0]
+        total_mass = sum(b.mass for b in self._bodies())
+        self._rolling_torque_per_radius = (
+            rolling_resistance * total_mass * abs(gravity) / len(wheels) if wheels else 0.0
+        )
+
+    def _bodies(self) -> list[pymunk.Body]:
+        bodies = [n.body for n in self.nodes.values()]
+        bodies += [lk.body for lk in self.links.values() if lk.body is not None]
+        bodies += [w.body for w in self.wheels.values()]
+        return bodies
 
     # ---- state ---------------------------------------------------------------------------
 
@@ -123,6 +137,19 @@ class Vehicle:
             w.motor.max_force = w.max_torque if powered else 0.0
 
     # ---- per-step update -----------------------------------------------------------------
+
+    def before_step(self, dt: float) -> None:
+        """Apply rolling resistance: a Coulomb braking torque that never reverses a wheel."""
+        if self._rolling_torque_per_radius <= 0.0:
+            return
+        for w in self.wheels.values():
+            body = w.body
+            omega = body.angular_velocity
+            if omega == 0.0:
+                continue
+            torque = self._rolling_torque_per_radius * w.shape.radius
+            stop_torque = body.moment * abs(omega) / dt
+            body.torque -= math.copysign(min(torque, stop_torque), omega)
 
     def after_step(self, dt: float) -> None:
         self._drain_battery(dt)
