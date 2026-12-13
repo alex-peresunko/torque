@@ -1,7 +1,8 @@
-"""Runtime vehicle: pymunk bodies and joints built from a design, plus battery, motors and breaking.
+"""Runtime vehicle: pymunk bodies and joints built from a design, plus battery, motors,
+actuators (thrusters, pistons, hinges), wing aerodynamics and breaking.
 
-Created by :class:`torque.physics.factory.VehicleFactory`. Call :meth:`Vehicle.after_step`
-once after every physics step.
+Created by :class:`torque.physics.factory.VehicleFactory`. Call :meth:`Vehicle.before_step`
+before and :meth:`Vehicle.after_step` after every physics step.
 """
 
 from __future__ import annotations
@@ -43,6 +44,58 @@ class LinkPart:
     stress: float = 0.0
     """Smoothed load as a fraction of the break force (0 = idle, 1 = about to break)."""
     broken: bool = False
+    yield_force: float = float("inf")
+    """Force at which the link gives way instead of breaking (pistons); scales ``stress``."""
+    aero_k: float = 0.0
+    """Wing coefficient times span (N·s²/m²); 0 for links that ignore the air."""
+    piston: PistonDrive | None = None
+
+
+@dataclass(slots=True, eq=False)
+class PistonDrive:
+    """Animates a piston's pin-joint length between its build length and the extended one."""
+
+    joint: pymunk.PinJoint
+    retracted: float
+    extended: float
+    speed: float
+
+    def target(self, on: bool) -> float:
+        return self.extended if on else self.retracted
+
+
+@dataclass(slots=True, eq=False)
+class ThrusterPart:
+    thruster_id: int
+    link_id: int
+    direction: float
+    """+1 pushes along the link body's local +x (toward its node b), -1 the other way."""
+    force: float
+    power_w: float
+    firing: bool = False
+
+
+@dataclass(slots=True, eq=False)
+class HingePart:
+    hinge_id: int
+    node_id: int
+    link_a: int
+    link_b: int
+    motor: pymunk.SimpleMotor
+    limit: pymunk.RotaryLimitJoint
+    rest_angle: float
+    """Relative angle (b minus a) the hinge was built at; it holds this when off."""
+    swing: float
+    """Relative angle change when on, in radians (signed)."""
+    max_torque: float
+    max_rate: float
+    gain: float = 8.0
+    """Proportional gain from angle error (rad) to commanded relative spin (rad/s)."""
+    active: bool = True
+    """False once either link broke: the hinge is gone."""
+
+    def relative_angle(self) -> float:
+        return self.motor.b.angle - self.motor.a.angle
 
 
 @dataclass(slots=True, eq=False)
@@ -81,11 +134,19 @@ class Vehicle:
         rolling_resistance: float = 0.0,
         gravity: float = 9.81,
         joint_response_s: float = 0.0,
+        thrusters: dict[int, ThrusterPart] | None = None,
+        hinges: dict[int, HingePart] | None = None,
     ) -> None:
         self._space = space
         self.nodes = nodes
         self.links = links
         self.wheels = wheels
+        self.thrusters = thrusters or {}
+        self.hinges = hinges or {}
+        self.thrust = False
+        """True while the thrust key is held."""
+        self.actuators_on = False
+        """Pistons extended and hinges swung."""
         self.battery_capacity_j = battery_capacity_j
         self.energy_j = battery_capacity_j
         self.throttle = 0.0
@@ -134,6 +195,10 @@ class Vehicle:
         """Number of joints that have failed so far (links and wheel axles)."""
         return len(self.broken_links) + len(self.detached_wheels)
 
+    @property
+    def has_actuators(self) -> bool:
+        return bool(self.hinges) or any(lk.piston is not None for lk in self.links.values())
+
     def core_has_drive(self) -> bool:
         """True while some working motor is still structurally connected to the core."""
         reachable = self._nodes_reachable_from(self.core.node_id)
@@ -144,6 +209,14 @@ class Vehicle:
     def set_throttle(self, throttle: float) -> None:
         self.throttle = max(-1.0, min(1.0, throttle))
         self._apply_motor_commands()
+
+    def set_thrust(self, on: bool) -> None:
+        self.thrust = on
+
+    def toggle_actuators(self) -> bool:
+        """Extend every piston and swing every hinge, or bring them back. Returns the new state."""
+        self.actuators_on = not self.actuators_on
+        return self.actuators_on
 
     def _apply_motor_commands(self) -> None:
         powered = self.has_energy and self.throttle != 0.0
@@ -156,7 +229,64 @@ class Vehicle:
     # ---- per-step update -----------------------------------------------------------------
 
     def before_step(self, dt: float) -> None:
-        """Apply rolling resistance: a Coulomb braking torque that never reverses a wheel."""
+        """Apply per-step forces: rolling resistance, thrust, wing lift and actuator drives."""
+        self._apply_rolling_resistance(dt)
+        self._apply_thrust()
+        self._apply_aero(dt)
+        self._drive_pistons(dt)
+        self._drive_hinges()
+
+    def _apply_thrust(self) -> None:
+        fire = self.thrust and self.has_energy
+        for t in self.thrusters.values():
+            link = self.links[t.link_id]
+            t.firing = fire and not link.broken and link.body is not None
+            if t.firing and link.body is not None:
+                link.body.apply_force_at_local_point((t.direction * t.force, 0.0), (0.0, 0.0))
+
+    def _apply_aero(self, dt: float) -> None:
+        """Flat-plate air force on wings: ``-k (v.n) |v| n``, clamped so it can't overshoot."""
+        for link in self.links.values():
+            body = link.body
+            if link.aero_k <= 0.0 or link.broken or body is None:
+                continue
+            v = body.velocity
+            n = pymunk.Vec2d(-math.sin(body.angle), math.cos(body.angle))
+            vn = v.dot(n)
+            if vn == 0.0:
+                continue
+            mass = body.mass + self._node_mass(link.node_a) + self._node_mass(link.node_b)
+            magnitude = min(link.aero_k * abs(vn) * v.length, mass * abs(vn) / dt * 0.5)
+            body.apply_force_at_world_point(n * (-math.copysign(magnitude, vn)), body.position)
+
+    def _node_mass(self, node_id: int) -> float:
+        return self.nodes[node_id].body.mass
+
+    def _drive_pistons(self, dt: float) -> None:
+        if not self.has_energy:
+            return  # pistons hold where they are
+        for link in self.links.values():
+            drive = link.piston
+            if drive is None or link.broken:
+                continue
+            target = drive.target(self.actuators_on)
+            current = drive.joint.distance
+            step = drive.speed * dt
+            drive.joint.distance = current + max(-step, min(step, target - current))
+
+    def _drive_hinges(self) -> None:
+        for h in self.hinges.values():
+            if not h.active:
+                continue
+            target = h.rest_angle + (h.swing if self.actuators_on and self.has_energy else 0.0)
+            if not self.has_energy:
+                target = h.relative_angle()  # hold
+            spin = max(-h.max_rate, min(h.max_rate, h.gain * (target - h.relative_angle())))
+            # pymunk's SimpleMotor drives b.w - a.w toward -rate
+            h.motor.rate = -spin
+
+    def _apply_rolling_resistance(self, dt: float) -> None:
+        """A Coulomb braking torque on every wheel that never reverses it."""
         if self._rolling_torque_per_radius <= 0.0:
             return
         for w in self.wheels.values():
@@ -183,6 +313,19 @@ class Vehicle:
             torque = m.impulse / dt
             omega = w.body.angular_velocity - m.a.angular_velocity
             used += abs(torque * omega) * dt
+        for h in self.hinges.values():
+            if h.active:
+                omega = h.motor.b.angular_velocity - h.motor.a.angular_velocity
+                used += abs(h.motor.impulse * omega)
+        for link in self.links.values():
+            drive = link.piston
+            if drive is not None and not link.broken:
+                a = self.nodes[link.node_a].body
+                b = self.nodes[link.node_b].body
+                axis = (b.position - a.position).normalized()
+                rate = (b.velocity - a.velocity).dot(axis)
+                used += abs(drive.joint.impulse * rate)
+        used += sum(t.power_w * dt for t in self.thrusters.values() if t.firing)
         self.energy_j = max(0.0, self.energy_j - used)
         if not self.has_energy:
             self._apply_motor_commands()
@@ -201,7 +344,7 @@ class Vehicle:
             force = sum(j.impulse for j in link.extra) / dt
             force += max((j.impulse / dt for j in link.joints), default=0.0)
             link.load += (force - link.load) * k
-            link.stress = link.load / link.break_force
+            link.stress = link.load / min(link.break_force, link.yield_force)
             if link.load > link.break_force:
                 newly_broken.append(link)
         for link in newly_broken:
@@ -232,6 +375,10 @@ class Vehicle:
         link.stress = 0.0
         self._space.remove(*link.joints, *link.extra)
         self.broken_links.append(link.link_id)
+        for h in self.hinges.values():
+            if h.active and link.link_id in (h.link_a, h.link_b):
+                h.active = False
+                self._space.remove(h.motor, h.limit)
 
     def _rehome_motors(self) -> None:
         """Re-attach motors whose reaction beam broke to another intact beam, or remove them."""
@@ -258,7 +405,7 @@ class Vehicle:
     def _find_reaction_body(self, node_id: int) -> pymunk.Body | None:
         for lk in self.links.values():
             if (
-                lk.kind is LinkKind.BEAM
+                lk.kind.is_rigid
                 and not lk.broken
                 and lk.body is not None
                 and node_id in (lk.node_a, lk.node_b)

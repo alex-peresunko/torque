@@ -107,3 +107,19 @@ def test_fixed_stepper_caps_and_carries_remainder() -> None:
     assert stepper.consume(0.005) == 1  # 0.005 carried + 0.005
     assert stepper.consume(10.0) == 5  # capped, excess dropped
     assert stepper.consume(0.0) <= 1
+
+
+def test_thrust_and_actuator_controls_reach_the_vehicle() -> None:
+    design = make_buggy()
+    top = design.links[0]
+    design.add_thruster(top.id, top.b)
+    session = RunSession(design, seed=1, config=CFG)
+    session.set_thrust(True)
+    assert session.toggle_actuators()
+    session.run_for(0.5)
+    assert session.vehicle.thrust and session.vehicle.actuators_on
+    assert any(t.firing for t in session.vehicle.thrusters.values())
+    session.abort()
+    session.set_thrust(True)
+    assert not session.vehicle.thrust
+    assert session.toggle_actuators()  # frozen once over

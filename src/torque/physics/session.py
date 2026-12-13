@@ -142,6 +142,16 @@ class RunSession:
     def set_manual_throttle(self, value: float) -> None:
         self.manual_throttle = max(-1.0, min(1.0, value))
 
+    def set_thrust(self, on: bool) -> None:
+        """Fire every thruster while ``on`` (the thrust key is held)."""
+        self.vehicle.set_thrust(on and not self.is_over)
+
+    def toggle_actuators(self) -> bool:
+        """Extend/retract every piston and swing every hinge. Returns the new state."""
+        if self.is_over:
+            return self.vehicle.actuators_on
+        return self.vehicle.toggle_actuators()
+
     def abort(self) -> None:
         self._end(EndReason.USER_ABORT)
 
@@ -199,6 +209,7 @@ class RunSession:
     def _end(self, reason: EndReason) -> None:
         if self.result is None:
             self.vehicle.set_throttle(0.0)
+            self.vehicle.set_thrust(False)
             self.result = RunResult(self.distance, self.world.time, reason)
 
     def _on_core_contact(self, _arbiter: pymunk.Arbiter, _space: pymunk.Space, _data: Any) -> None:
