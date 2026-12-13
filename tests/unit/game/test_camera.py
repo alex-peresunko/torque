@@ -40,3 +40,45 @@ def test_follow_converges() -> None:
     for _ in range(300):
         cam.follow((10.0, 5.0), 1 / 60)
     assert (cam.cx, cam.cy) == pytest.approx((10.0, 5.0), abs=1e-3)
+
+
+def _chase(cam: Camera, speed: float, seconds: float, *, use_velocity: bool) -> list[float]:
+    """Follow a point moving right at ``speed``; return its screen x every frame."""
+    xs = []
+    x = 0.0
+    for _ in range(round(seconds * 60)):
+        x += speed / 60
+        velocity = (speed, 0.0) if use_velocity else (0.0, 0.0)
+        cam.follow((x, 1.0), 1 / 60, velocity=velocity)
+        xs.append(cam.world_to_screen(x, 1.0)[0])
+    return xs
+
+
+def test_follow_with_velocity_has_no_steady_lag() -> None:
+    cam = make()
+    lagging = _chase(make(), 40.0, 5.0, use_velocity=False)
+    tracking = _chase(cam, 40.0, 5.0, use_velocity=True)
+    centre = 500
+    assert lagging[-1] - centre > 7.0 * 50  # plain smoothing trails ~8 m behind
+    assert abs(tracking[-1] - centre) < 0.5 * 50
+
+
+@pytest.mark.parametrize("ppm", [15.0, 50.0, 240.0])
+def test_keep_in_view_holds_a_fast_target_inside_the_margins(ppm: float) -> None:
+    cam = Camera((100, 0, 800, 600), pixels_per_metre=ppm)
+    x, y = 0.0, 0.0
+    for step in range(600):
+        # violent motion: 120 m/s sideways, jumping up and down
+        x += 2.0
+        y = 30.0 if (step // 20) % 2 else -30.0
+        cam.follow((x, y), 1 / 60)
+        cam.keep_in_view((x, y), margin=0.3)
+        sx, sy = cam.world_to_screen(x, y)
+        assert 500 - 0.7 * 400 - 1 <= sx <= 500 + 0.7 * 400 + 1
+        assert 300 - 0.7 * 300 - 1 <= sy <= 300 + 0.7 * 300 + 1
+
+
+def test_keep_in_view_leaves_a_centred_target_alone() -> None:
+    cam = make()
+    cam.keep_in_view((2.5, 1.2))
+    assert (cam.cx, cam.cy) == (2.0, 1.0)

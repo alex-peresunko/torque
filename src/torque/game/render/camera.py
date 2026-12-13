@@ -43,11 +43,32 @@ class Camera:
         half = self.viewport[3] / 2 / self.ppm
         return self.cy - half - margin_m, self.cy + half + margin_m
 
-    def follow(self, target: tuple[float, float], dt: float, stiffness: float = 5.0) -> None:
-        """Exponential smoothing toward ``target``; frame-rate independent."""
+    def follow(
+        self,
+        target: tuple[float, float],
+        dt: float,
+        stiffness: float = 5.0,
+        *,
+        velocity: tuple[float, float] = (0.0, 0.0),
+    ) -> None:
+        """Exponential smoothing toward ``target``; frame-rate independent.
+
+        Plain smoothing trails a moving target by ``speed / stiffness``. Passing the target's
+        ``velocity`` aims that far ahead, which cancels the lag at steady speed.
+        """
         k = 1.0 - math.exp(-stiffness * dt)
-        self.cx += (target[0] - self.cx) * k
-        self.cy += (target[1] - self.cy) * k
+        aim_x = target[0] + velocity[0] / stiffness
+        aim_y = target[1] + velocity[1] / stiffness
+        self.cx += (aim_x - self.cx) * k
+        self.cy += (aim_y - self.cy) * k
+
+    def keep_in_view(self, point: tuple[float, float], margin: float = 0.25) -> None:
+        """Shift the camera just enough that ``point`` stays inside the view, at least
+        ``margin`` (a fraction of the half-width/half-height) away from every edge."""
+        half_w = self.viewport[2] / 2 / self.ppm * (1.0 - margin)
+        half_h = self.viewport[3] / 2 / self.ppm * (1.0 - margin)
+        self.cx = min(max(self.cx, point[0] - half_w), point[0] + half_w)
+        self.cy = min(max(self.cy, point[1] - half_h), point[1] + half_h)
 
     def zoom(self, factor: float, anchor: tuple[float, float] | None = None) -> None:
         """Zoom by ``factor``, keeping the world point under the ``anchor`` pixel fixed."""

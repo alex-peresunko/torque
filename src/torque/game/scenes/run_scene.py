@@ -28,6 +28,8 @@ from torque.game.ui.widgets import Button
 from torque.physics.session import FixedStepper, RunSession, ThrottleMode
 
 _LOOK_AHEAD_M = 3.0
+_VIEW_MARGIN = 0.3
+"""The driver never gets closer to a screen edge than this fraction of the half-view."""
 
 
 class RunScene(Scene):
@@ -111,7 +113,8 @@ class RunScene(Scene):
             self.session.step()
 
         x, y = self.session.vehicle.position
-        self.camera.follow((x + _LOOK_AHEAD_M, y + 0.5), dt)
+        self.camera.follow((x + _LOOK_AHEAD_M, y + 0.5), dt, velocity=self.session.vehicle.velocity)
+        self.camera.keep_in_view((x, y), margin=_VIEW_MARGIN)
 
         zone = self.session.terrain.generator.zone_at(self.session.vehicle.position[0])
         if zone.index > self.zone.index:
