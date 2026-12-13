@@ -94,7 +94,7 @@ class JointStrength:
     scale: float = 1.0
     beam_n: float = 5_000.0
     """Pin joints at either end of a rigid beam."""
-    spring_n: float = 3_000.0
+    spring_n: float = 4_500.0
     """Total load through a spring (spring force plus its travel limiter)."""
     axle_n: float = 15_000.0
     """Pivot between a wheel and its node; when it breaks the wheel comes off."""

@@ -35,7 +35,7 @@ def make_sim(
     terrain: TerrainConfig = FLAT,
     seed: int = 1,
     catalog: Catalog = DEFAULT_CATALOG,
-    battery_j: float = 200_000.0,
+    battery_j: float = 300_000.0,
     rolling_resistance: float = 0.04,
     drop_height: float = 0.0,
 ) -> Sim:

@@ -1,0 +1,70 @@
+"""The pure terrain height function: rolling noise hills plus zone features."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from torque.config import TerrainConfig
+from torque.physics.terrain.noise import smoothstep, value_noise
+from torque.physics.terrain.zones import Zone, ZonePlan
+
+
+@dataclass(frozen=True, slots=True)
+class _NoiseLayer:
+    wavelength_m: float
+
+
+_LAYERS = (_NoiseLayer(70.0), _NoiseLayer(23.0), _NoiseLayer(7.5), _NoiseLayer(2.6))
+
+
+class TerrainGenerator:
+    """``height(x)`` for one seed. Pure: depends only on (seed, config, x)."""
+
+    def __init__(self, seed: int, config: TerrainConfig) -> None:
+        self.seed = seed
+        self.config = config
+        self.plan = ZonePlan(seed, config)
+
+    def zone_at(self, x: float) -> Zone:
+        return self.plan.zone_at(x)
+
+    def hill_amplitudes(self, x: float) -> tuple[float, ...]:
+        """Noise-layer amplitudes at ``x``, blended smoothly across zone boundaries."""
+        cfg = self.config
+        if x <= cfg.start_pad_m or cfg.amplitude_scale == 0.0:
+            return (0.0,) * len(_LAYERS)
+        zone = self.plan.zone_at(x)
+        amps = _zone_amplitudes(zone)
+        half = cfg.zone_blend_m / 2
+        if zone.index > 0 and x < zone.start + half:
+            prev = _zone_amplitudes(self.plan.zone(zone.index - 1))
+            t = smoothstep((x - zone.start + half) / cfg.zone_blend_m)
+            amps = tuple(p + (a - p) * t for p, a in zip(prev, amps, strict=True))
+        elif x > zone.end - half:
+            nxt = _zone_amplitudes(self.plan.zone(zone.index + 1))
+            t = smoothstep((x - zone.end + half) / cfg.zone_blend_m)
+            amps = tuple(a + (n - a) * t for a, n in zip(amps, nxt, strict=True))
+        fade_in = smoothstep((x - cfg.start_pad_m) / cfg.pad_fade_m)
+        scale = cfg.amplitude_scale * fade_in
+        return tuple(a * scale for a in amps)
+
+    def height(self, x: float) -> float:
+        if x <= self.config.start_pad_m:
+            return 0.0
+        total = 0.0
+        for k, (layer, amp) in enumerate(zip(_LAYERS, self.hill_amplitudes(x), strict=True)):
+            if amp:
+                total += amp * value_noise(self.seed, k, x / layer.wavelength_m)
+        zone = self.plan.zone_at(x)
+        return total + zone.feature_height(x) * self.config.amplitude_scale
+
+    def knot_xs(self, x0: float, x1: float) -> list[float]:
+        """Feature corner positions in [x0, x1]; sampling them keeps walls and edges sharp."""
+        if self.config.amplitude_scale == 0.0 or x1 <= self.config.start_pad_m:
+            return []
+        return [k for z in self.plan.zones_between(x0, x1) for k in z.knot_xs(x0, x1)]
+
+
+def _zone_amplitudes(zone: Zone) -> tuple[float, ...]:
+    growth = min(zone.severity, 2.0)
+    return tuple(a * growth for a in zone.style.hills)

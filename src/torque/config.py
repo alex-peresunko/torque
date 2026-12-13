@@ -21,7 +21,7 @@ class BuildArea:
 @dataclass(frozen=True, slots=True)
 class GameRules:
     budget: int = 1000
-    battery_capacity_j: float = 200_000.0
+    battery_capacity_j: float = 300_000.0
     build_area: BuildArea = field(default_factory=BuildArea)
     stuck_window_s: float = 5.0
     stuck_min_progress_m: float = 0.5
@@ -45,12 +45,23 @@ class TerrainConfig:
     chunk_length_m: float = 40.0
     segment_length_m: float = 0.5
     start_pad_m: float = 15.0
-    ramp_distance_m: float = 600.0
-    """Distance after the start pad at which every terrain layer reaches its full amplitude."""
-    overdrive_per_km: float = 0.6
-    """Extra amplitude (fraction) per km beyond the ramp: the terrain never stops getting harder."""
+    pad_fade_m: float = 15.0
+    """Distance over which the hills fade in after the flat start pad."""
+    first_zone_m: float = 45.0
+    """Length of the opening Meadow."""
+    zone_length_m: tuple[float, float] = (80.0, 110.0)
+    """Length range of the obstacle zones."""
+    rest_zone_m: float = 40.0
+    """Length of the Meadow rests between groups of hard zones."""
+    zone_blend_m: float = 12.0
+    """Hill sizes blend between neighbouring zones over this distance."""
+    feature_margin_m: float = 10.0
+    """Calm run-in and run-out at each end of a zone: no features here."""
+    severity_growth: float = 0.15
+    """Extra feature size and density per zone level."""
+    max_severity: float = 3.0
     amplitude_scale: float = 1.0
-    """Global multiplier on all layers (0 = flat ground, useful for tests)."""
+    """Global multiplier on hills and features (0 = flat ground, useful for tests)."""
     friction: float = 0.9
     keep_behind_m: float = 40.0
     generate_ahead_m: float = 80.0
