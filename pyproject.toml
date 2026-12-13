@@ -56,6 +56,7 @@ omit = [
     "src/torque/game/scenes/*",
     "src/torque/game/render/draw.py",
     "src/torque/game/render/hud.py",
+    "src/torque/game/render/backdrop.py",
     "src/torque/game/ui/*",
     "src/torque/app.py",
     "src/torque/__main__.py",

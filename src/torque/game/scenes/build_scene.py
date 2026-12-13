@@ -304,7 +304,7 @@ class BuildScene(Scene):
         pygame.draw.line(surface, theme.PANEL_EDGE, rect.topright, rect.bottomright)
         draw_text(surface, self.ctx.fonts.large, "TORQUE", (16, 14), theme.ACCENT)
         for button in self.buttons:
-            button.draw(surface, self.ctx.fonts.normal)
+            button.draw(surface, self.ctx.fonts)
         snap_state = "on" if self.editor.snap else "off"
         draw_text(
             surface,

@@ -1,4 +1,4 @@
-"""Minimal immediate-mode-ish widgets: buttons, a text prompt and a list picker."""
+"""Minimal immediate-mode-ish widgets: panels, buttons, key caps, a text prompt, a list picker."""
 
 from __future__ import annotations
 
@@ -7,14 +7,30 @@ from dataclasses import dataclass
 
 import pygame
 
+from torque.game.render import prims
 from torque.game.ui import theme
 
+PANEL_RADIUS = 10
 
-def draw_panel(surface: pygame.Surface, rect: pygame.Rect, alpha: int = 235) -> None:
-    panel = pygame.Surface(rect.size, pygame.SRCALPHA)
-    panel.fill((*theme.PANEL, alpha))
-    surface.blit(panel, rect.topleft)
-    pygame.draw.rect(surface, theme.PANEL_EDGE, rect, 1, border_radius=4)
+
+def draw_panel(
+    surface: pygame.Surface,
+    rect: pygame.Rect,
+    alpha: int = 235,
+    *,
+    radius: int = PANEL_RADIUS,
+    shadow: bool = True,
+) -> None:
+    """Dark glass card with a soft drop shadow and a hairline border."""
+    if shadow:
+        prims.drop_shadow(surface, rect, radius, blur=14, offset=(0, 5), alpha=min(140, alpha // 2))
+    prims.rounded_rect(
+        surface,
+        rect,
+        (*theme.PANEL, alpha),
+        radius,
+        border=(*theme.PANEL_EDGE, min(255, alpha)),
+    )
 
 
 def draw_text(
@@ -25,13 +41,13 @@ def draw_text(
     color: theme.Color = theme.TEXT,
     *,
     center: bool = False,
+    anchor: str = "topleft",
 ) -> pygame.Rect:
     image = font.render(text, True, color)
     rect = image.get_rect()
     if center:
-        rect.center = (round(pos[0]), round(pos[1]))
-    else:
-        rect.topleft = (round(pos[0]), round(pos[1]))
+        anchor = "center"
+    setattr(rect, anchor, (round(pos[0]), round(pos[1])))
     surface.blit(image, rect)
     return rect
 
@@ -51,6 +67,113 @@ def wrap_text(font: pygame.font.Font, text: str, width: int) -> list[str]:
     return lines
 
 
+def draw_label(
+    surface: pygame.Surface,
+    font: pygame.font.Font,
+    text: str,
+    pos: tuple[float, float],
+    color: theme.Color = theme.TEXT_DIM,
+) -> pygame.Rect:
+    """Small upper-case section label with a little letter spacing."""
+    x, y = pos
+    start = x
+    height = 0
+    for ch in text.upper():
+        image = font.render(ch, True, color)
+        surface.blit(image, (round(x), round(y)))
+        x += image.get_width() + 1
+        height = max(height, image.get_height())
+    return pygame.Rect(round(start), round(y), round(x - start), height)
+
+
+def keycap_width(font: pygame.font.Font, key: str) -> int:
+    return max(20, font.size(key)[0] + 12)
+
+
+def draw_keycap(
+    surface: pygame.Surface,
+    font: pygame.font.Font,
+    key: str,
+    pos: tuple[float, float],
+    *,
+    color: theme.Color = theme.KEYCAP,
+    text_color: theme.Color = theme.TEXT,
+    height: int = 20,
+) -> pygame.Rect:
+    """A small key-cap chip (``pos`` is its top-left). Returns its rect."""
+    rect = pygame.Rect(round(pos[0]), round(pos[1]), keycap_width(font, key), height)
+    prims.rounded_rect(surface, rect.move(0, 2), (*theme.shade(color, 0.6), 255), 5)
+    prims.rounded_rect(surface, rect, (*color, 255), 5, border=(*theme.KEYCAP_EDGE, 255))
+    draw_text(surface, font, key, rect.center, text_color, center=True)
+    return rect
+
+
+def draw_key_hints(
+    surface: pygame.Surface,
+    fonts: theme.Fonts,
+    hints: list[tuple[str, str]],
+    pos: tuple[float, float],
+    color: theme.Color = theme.TEXT,
+) -> int:
+    """A row of ``[key] action`` hints. Returns the x after the last one."""
+    x, y = pos
+    for keys, action in hints:
+        for k in keys.split("|"):
+            rect = draw_keycap(surface, fonts.label, k, (x, y))
+            x = rect.right + 4
+        r = draw_text(surface, fonts.small, action, (x + 2, y + 10), color, anchor="midleft")
+        x = r.right + 18
+    return round(x)
+
+
+def draw_pill(
+    surface: pygame.Surface,
+    font: pygame.font.Font,
+    text: str,
+    center: tuple[float, float],
+    fill: theme.Color,
+    *,
+    text_color: theme.Color = theme.TEXT,
+    alpha: int = 255,
+    pad: tuple[int, int] = (10, 4),
+) -> pygame.Rect:
+    w, h = font.size(text)
+    rect = pygame.Rect(0, 0, w + 2 * pad[0], h + 2 * pad[1])
+    rect.center = (round(center[0]), round(center[1]))
+    prims.rounded_rect(surface, rect, (*fill, alpha), rect.height // 2)
+    draw_text(surface, font, text, rect.center, text_color, center=True)
+    return rect
+
+
+def draw_meter(
+    surface: pygame.Surface,
+    rect: pygame.Rect,
+    fraction: float,
+    color: theme.Color,
+    *,
+    segments: int = 0,
+    track: theme.Color = theme.BUTTON,
+) -> None:
+    """Rounded progress bar, optionally split into segments."""
+    radius = rect.height // 2
+    prims.rounded_rect(surface, rect, (*track, 255), radius)
+    fraction = max(0.0, min(1.0, fraction))
+    if fraction > 0:
+        fill = rect.copy()
+        fill.width = max(rect.height, round(rect.width * fraction))
+        prims.rounded_rect(surface, fill, (*color, 255), radius)
+        shine = pygame.Rect(fill.x + radius, fill.y + 2, max(0, fill.width - 2 * radius), 2)
+        if shine.width > 0:
+            prims.rounded_rect(surface, shine, (255, 255, 255, 70), 1)
+    if segments > 1:
+        for i in range(1, segments):
+            x = rect.x + rect.width * i / segments
+            pygame.draw.line(surface, theme.PANEL, (x, rect.y), (x, rect.bottom - 1), 2)
+
+
+IconPainter = Callable[[pygame.Surface, pygame.Rect, bool], None]
+
+
 @dataclass(eq=False)
 class Button:
     rect: pygame.Rect
@@ -59,6 +182,9 @@ class Button:
     hotkey_hint: str = ""
     active: bool = False
     tooltip: str = ""
+    icon: IconPainter | None = None
+    primary: bool = False
+    disabled: bool = False
 
     def handle_event(self, event: pygame.event.Event) -> bool:
         if (
@@ -70,21 +196,61 @@ class Button:
             return True
         return False
 
-    def draw(self, surface: pygame.Surface, font: pygame.font.Font) -> None:
+    def draw(self, surface: pygame.Surface, fonts: theme.Fonts) -> None:
         hovered = self.rect.collidepoint(pygame.mouse.get_pos())
-        color = (
-            theme.BUTTON_ACTIVE
-            if self.active
-            else (theme.BUTTON_HOVER if hovered else theme.BUTTON)
-        )
-        pygame.draw.rect(surface, color, self.rect, border_radius=4)
-        text_color = theme.PANEL if self.active else theme.TEXT
-        draw_text(surface, font, self.label, (self.rect.x + 10, self.rect.centery - 8), text_color)
-        if self.hotkey_hint:
-            hint = font.render(
-                self.hotkey_hint, True, theme.PANEL if self.active else theme.TEXT_DIM
+        radius = 8
+        if self.primary:
+            base = theme.BUTTON_HOVER if self.disabled else theme.ACCENT
+            if hovered and not self.disabled:
+                base = theme.shade(base, 1.12)
+            prims.drop_shadow(surface, self.rect, radius, blur=10, offset=(0, 4), alpha=90)
+            prims.rounded_rect(surface, self.rect, (*base, 255), radius)
+            text_color = theme.TEXT_DIM if self.disabled else theme.PANEL
+            draw_text(surface, fonts.large, self.label, self.rect.center, text_color, center=True)
+            if self.hotkey_hint:
+                draw_text(
+                    surface,
+                    fonts.label,
+                    self.hotkey_hint.upper(),
+                    (self.rect.right - 12, self.rect.centery),
+                    theme.shade(text_color, 0.75) if not self.disabled else theme.TEXT_FAINT,
+                    anchor="midright",
+                )
+            return
+
+        if self.active:
+            prims.rounded_rect(
+                surface, self.rect, (*theme.ACCENT, 38), radius, border=(*theme.ACCENT, 200)
             )
-            surface.blit(hint, (self.rect.right - hint.get_width() - 8, self.rect.centery - 8))
+        elif hovered:
+            prims.rounded_rect(surface, self.rect, (*theme.BUTTON_HOVER, 255), radius)
+        else:
+            prims.rounded_rect(surface, self.rect, (*theme.BUTTON, 255), radius)
+        x = self.rect.x + 10
+        if self.icon is not None:
+            box = pygame.Rect(0, 0, 24, 24)
+            box.midleft = (x, self.rect.centery)
+            self.icon(surface, box, self.active)
+            x = box.right + 10
+        text_color = theme.ACCENT if self.active else theme.TEXT
+        font = fonts.bold if self.active else fonts.normal
+        draw_text(surface, font, self.label, (x, self.rect.centery), text_color, anchor="midleft")
+        if self.hotkey_hint:
+            width = keycap_width(fonts.label, self.hotkey_hint)
+            draw_keycap(
+                surface,
+                fonts.label,
+                self.hotkey_hint,
+                (self.rect.right - width - 8, self.rect.centery - 10),
+                color=theme.ACCENT_DARK if self.active else theme.KEYCAP,
+            )
+
+
+def _modal_card(surface: pygame.Surface, rect: pygame.Rect) -> None:
+    shade = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+    shade.fill((6, 10, 20, 120))
+    surface.blit(shade, (0, 0))
+    draw_panel(surface, rect, 250, radius=14)
 
 
 class TextPrompt:
@@ -114,19 +280,30 @@ class TextPrompt:
             self.text += event.text
 
     def draw(self, surface: pygame.Surface, fonts: theme.Fonts) -> None:
-        rect = pygame.Rect(0, 0, 460, 130)
+        rect = pygame.Rect(0, 0, 440, 160)
         rect.center = surface.get_rect().center
-        draw_panel(surface, rect, 250)
-        draw_text(surface, fonts.normal, self.title, (rect.x + 16, rect.y + 14), theme.TEXT_DIM)
-        box = pygame.Rect(rect.x + 16, rect.y + 48, rect.width - 32, 36)
-        pygame.draw.rect(surface, theme.BUTTON, box, border_radius=4)
-        caret = "_" if pygame.time.get_ticks() // 500 % 2 else " "
-        draw_text(surface, fonts.large, self.text + caret, (box.x + 8, box.y + 6))
-        draw_text(
+        _modal_card(surface, rect)
+        draw_text(surface, fonts.large, self.title, (rect.x + 22, rect.y + 18))
+        box = pygame.Rect(rect.x + 22, rect.y + 58, rect.width - 44, 40)
+        prims.rounded_rect(
+            surface, box, (*theme.BUTTON, 255), 8, border=(*theme.ACCENT, 255), border_width=2
+        )
+        text_rect = draw_text(
+            surface, fonts.large, self.text, (box.x + 12, box.centery), anchor="midleft"
+        )
+        if pygame.time.get_ticks() // 500 % 2:
+            pygame.draw.line(
+                surface,
+                theme.ACCENT,
+                (text_rect.right + 2, box.y + 10),
+                (text_rect.right + 2, box.bottom - 10),
+                2,
+            )
+        draw_key_hints(
             surface,
-            fonts.small,
-            "Enter: OK    Esc: cancel",
-            (rect.x + 16, rect.bottom - 26),
+            fonts,
+            [("Enter", "save"), ("Esc", "cancel")],
+            (rect.x + 22, rect.bottom - 40),
             theme.TEXT_DIM,
         )
 
@@ -134,18 +311,20 @@ class TextPrompt:
 class ListPicker:
     """Modal list. Click or Enter picks an item, Up/Down moves, Esc cancels."""
 
-    ROW = 30
+    ROW = 34
+    MAX_ROWS = 12
 
     def __init__(self, title: str, items: list[str], on_done: Callable[[str | None], None]) -> None:
         self.title = title
         self.items = items
         self.on_done = on_done
         self.index = 0
-        self.rect = pygame.Rect(0, 0, 420, 90 + self.ROW * min(12, max(1, len(items))))
+        rows = min(self.MAX_ROWS, max(1, len(items)))
+        self.rect = pygame.Rect(0, 0, 440, 112 + self.ROW * rows)
 
     def _row_rect(self, i: int) -> pygame.Rect:
         return pygame.Rect(
-            self.rect.x + 12, self.rect.y + 48 + i * self.ROW, self.rect.width - 24, self.ROW - 4
+            self.rect.x + 14, self.rect.y + 58 + i * self.ROW, self.rect.width - 28, self.ROW - 4
         )
 
     def handle_event(self, event: pygame.event.Event) -> None:
@@ -159,7 +338,7 @@ class ListPicker:
             elif event.key == pygame.K_UP and self.items:
                 self.index = (self.index - 1) % len(self.items)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            for i, item in enumerate(self.items[:12]):
+            for i, item in enumerate(self.items[: self.MAX_ROWS]):
                 if self._row_rect(i).collidepoint(event.pos):
                     self.on_done(item)
                     return
@@ -168,21 +347,51 @@ class ListPicker:
 
     def draw(self, surface: pygame.Surface, fonts: theme.Fonts) -> None:
         self.rect.center = surface.get_rect().center
-        draw_panel(surface, self.rect, 250)
-        draw_text(
-            surface, fonts.normal, self.title, (self.rect.x + 16, self.rect.y + 14), theme.TEXT_DIM
-        )
+        _modal_card(surface, self.rect)
+        draw_text(surface, fonts.large, self.title, (self.rect.x + 22, self.rect.y + 18))
         if not self.items:
             draw_text(
                 surface,
                 fonts.normal,
-                "(nothing saved yet)",
-                (self.rect.x + 16, self.rect.y + 52),
+                "Nothing saved yet",
+                (self.rect.x + 22, self.rect.y + 64),
                 theme.TEXT_DIM,
             )
         mouse = pygame.mouse.get_pos()
-        for i, item in enumerate(self.items[:12]):
+        for i, item in enumerate(self.items[: self.MAX_ROWS]):
             row = self._row_rect(i)
-            if i == self.index or row.collidepoint(mouse):
-                pygame.draw.rect(surface, theme.BUTTON_HOVER, row, border_radius=4)
-            draw_text(surface, fonts.normal, item, (row.x + 8, row.y + 4))
+            selected = i == self.index
+            if selected:
+                prims.rounded_rect(
+                    surface, row, (*theme.ACCENT, 40), 7, border=(*theme.ACCENT, 180)
+                )
+            elif row.collidepoint(mouse):
+                prims.rounded_rect(surface, row, (*theme.BUTTON_HOVER, 255), 7)
+            builtin = item.startswith("[")
+            label = item.split("] ", 1)[1] if builtin and "] " in item else item
+            draw_text(
+                surface,
+                fonts.bold if selected else fonts.normal,
+                label,
+                (row.x + 12, row.centery),
+                theme.ACCENT if selected else theme.TEXT,
+                anchor="midleft",
+            )
+            if builtin:
+                tag = item[1:].split("]", 1)[0]
+                draw_pill(
+                    surface,
+                    fonts.label,
+                    tag.upper(),
+                    (row.right - 44, row.centery),
+                    theme.KEYCAP,
+                    text_color=theme.TEXT_DIM,
+                    pad=(8, 2),
+                )
+        draw_key_hints(
+            surface,
+            fonts,
+            [("Up|Dn", "choose"), ("Enter", "load"), ("Esc", "cancel")],
+            (self.rect.x + 22, self.rect.bottom - 40),
+            theme.TEXT_DIM,
+        )
