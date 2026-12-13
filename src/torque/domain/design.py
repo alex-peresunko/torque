@@ -135,6 +135,20 @@ class VehicleDesign(_Model):
             total += catalog.motor_wheel.cost if w.kind is WheelKind.MOTOR else catalog.wheel.cost
         return math.ceil(total)
 
+    def mass(self, catalog: Catalog = DEFAULT_CATALOG) -> float:
+        total = 0.0
+        for n in self.nodes:
+            total += catalog.core.mass if n.is_core else catalog.node.mass
+            total += n.ballast * catalog.ballast.mass_per_unit
+        for lk in self.links:
+            if lk.kind is LinkKind.BEAM:
+                total += catalog.beam.mass_per_m * self.link_length(lk)
+            else:
+                total += catalog.spring.mass
+        for w in self.wheels:
+            total += catalog.motor_wheel.mass if w.kind is WheelKind.MOTOR else catalog.wheel.mass
+        return total
+
     # ---- editing -------------------------------------------------------------------------
 
     def _next_id(self) -> int:
