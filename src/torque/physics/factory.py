@@ -84,6 +84,7 @@ class VehicleFactory:
             battery_capacity_j,
             rolling_resistance=rolling_resistance,
             gravity=gravity,
+            joint_response_s=self.catalog.joints.response_s,
         )
 
     # ---- parts ---------------------------------------------------------------------------
@@ -145,7 +146,7 @@ class VehicleFactory:
             kind=LinkKind.BEAM,
             node_a=link.a,
             node_b=link.b,
-            break_force=spec.break_force,
+            break_force=self.catalog.joints.beam,
             joints=pivots,
             body=body,
             shape=shape,
@@ -167,7 +168,7 @@ class VehicleFactory:
             kind=LinkKind.SPRING,
             node_a=link.a,
             node_b=link.b,
-            break_force=spec.break_force,
+            break_force=self.catalog.joints.spring,
             joints=[limit],
             extra=[spring],
             rest_length=rest,
@@ -193,7 +194,9 @@ class VehicleFactory:
         shape.collision_type = CollisionType.VEHICLE
         axle = pymunk.PivotJoint(body, node_body, node_body.position)
         space.add(body, shape, axle)
-        part = WheelPart(wheel.id, wheel.node, wheel.kind, body, shape, axle)
+        part = WheelPart(
+            wheel.id, wheel.node, wheel.kind, body, shape, axle, break_force=cat.joints.axle
+        )
         if motorised and reaction_body is not None:
             motor = pymunk.SimpleMotor(reaction_body, body, 0.0)
             motor.max_force = 0.0

@@ -431,7 +431,7 @@ def draw_vehicle(
             b = camera.world_to_screen(*link.body.local_to_world(link.shape.b))
             paint_beam(surface, a, b, beam_w, theme.stress_color(link.stress), broken=link.broken)
 
-    wheel_nodes = {w.node_id for w in vehicle.wheels.values()}
+    wheel_nodes = {w.node_id for w in vehicle.wheels.values() if not w.detached}
     for wheel in vehicle.wheels.values():
         wp = wheel.body.position
         paint_hub(

@@ -52,7 +52,7 @@ def test_truss_stays_rigid_while_driving() -> None:
 
 
 def test_weak_beams_break_and_disconnect_core() -> None:
-    weak = replace(DEFAULT_CATALOG, beam=replace(DEFAULT_CATALOG.beam, break_force=20.0))
+    weak = replace(DEFAULT_CATALOG, joints=replace(DEFAULT_CATALOG.joints, beam_n=20.0))
     sim = make_sim(make_buggy(), catalog=weak)
     sim.vehicle.set_throttle(1.0)
     sim.run(2.0)
@@ -115,3 +115,39 @@ def test_rolling_resistance_stops_a_coasting_vehicle() -> None:
     assert abs(vx) < 0.05
     for w in sim.vehicle.wheels.values():
         assert abs(w.body.angular_velocity) < 0.2
+
+
+def test_weak_axle_breaks_and_the_wheel_comes_off() -> None:
+    weak = replace(DEFAULT_CATALOG, joints=replace(DEFAULT_CATALOG.joints, axle_n=50.0))
+    sim = make_sim(make_buggy(), catalog=weak)
+    sim.run(1.0)
+    vehicle = sim.vehicle
+    assert len(vehicle.detached_wheels) == 2
+    assert vehicle.broken_count == 2
+    assert all(w.detached and w.motor is None for w in vehicle.wheels.values())
+    assert not any(w.axle in sim.world.space.constraints for w in vehicle.wheels.values())
+    assert not vehicle.core_has_drive()
+
+
+def test_small_drop_is_survived() -> None:
+    sim = make_sim(make_buggy(), drop_height=1.0)
+    sim.run(2.0)
+    assert sim.vehicle.broken_count == 0
+    assert max(lk.stress for lk in sim.vehicle.links.values()) < 1.0
+
+
+def test_hard_landing_breaks_joints() -> None:
+    sim = make_sim(make_buggy(), drop_height=8.0)
+    sim.run(3.0)
+    assert sim.vehicle.broken_count >= 1
+
+
+def test_joint_strength_scale_multiplies_every_limit() -> None:
+    joints = replace(DEFAULT_CATALOG.joints, scale=2.0)
+    assert joints.beam == 2 * joints.beam_n
+    assert joints.spring == 2 * joints.spring_n
+    assert joints.axle == 2 * joints.axle_n
+    tough = replace(DEFAULT_CATALOG, joints=joints)
+    sim = make_sim(make_buggy(), catalog=tough, drop_height=8.0)
+    sim.run(3.0)
+    assert sim.vehicle.broken_count == 0

@@ -37,11 +37,16 @@ def make_sim(
     catalog: Catalog = DEFAULT_CATALOG,
     battery_j: float = 200_000.0,
     rolling_resistance: float = 0.04,
+    drop_height: float = 0.0,
 ) -> Sim:
     world = PhysicsWorld(PhysicsConfig())
     stream = TerrainStream(TerrainGenerator(seed, terrain), world.space)
     stream.update(0.0)
     vehicle = VehicleFactory(catalog).build(
-        design, world.space, battery_j, spawn=(0.0, 0.15), rolling_resistance=rolling_resistance
+        design,
+        world.space,
+        battery_j,
+        spawn=(0.0, 0.15 + drop_height),
+        rolling_resistance=rolling_resistance,
     )
     return Sim(world, stream, vehicle)

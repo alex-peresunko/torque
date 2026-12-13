@@ -72,7 +72,7 @@ def test_core_hitting_ground_ends_run() -> None:
 
 
 def test_fell_apart_ends_run() -> None:
-    weak = replace(DEFAULT_CATALOG, beam=replace(DEFAULT_CATALOG.beam, break_force=20.0))
+    weak = replace(DEFAULT_CATALOG, joints=replace(DEFAULT_CATALOG.joints, beam_n=20.0))
     session = RunSession(make_buggy(), seed=1, config=CFG, catalog=weak)
     session.run_for(20.0)
     assert session.result is not None

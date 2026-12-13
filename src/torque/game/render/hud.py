@@ -132,7 +132,7 @@ def _draw_badges(surface: pygame.Surface, fonts: theme.Fonts, session: RunSessio
     seed_rect = _place_pill(surface, fonts, seed, right, y)
     right -= seed_rect.width + 8
 
-    broken = len(vehicle.broken_links)
+    broken = vehicle.broken_count
     if broken:
         text = f"{broken} PART{'S' if broken > 1 else ''} BROKEN"
         _place_pill(surface, fonts, text, right, y, fill=theme.ERROR)
