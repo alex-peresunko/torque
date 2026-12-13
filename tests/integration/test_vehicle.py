@@ -1,0 +1,105 @@
+import math
+from dataclasses import replace
+
+from tests.factories import make_buggy
+from tests.integration.sim import make_sim
+from torque.domain.design import LinkKind
+from torque.domain.parts import DEFAULT_CATALOG
+from torque.physics.factory import VehicleFactory
+
+
+def test_spawn_rests_lowest_point_at_clearance() -> None:
+    design = make_buggy()
+    assert VehicleFactory().lowest_point(design) == 0.0
+    sim = make_sim(design)
+    wheel_y = min(w.body.position.y - w.shape.radius for w in sim.vehicle.wheels.values())
+    assert math.isclose(wheel_y, 0.15, abs_tol=1e-9)
+
+
+def test_buggy_drives_forward_on_flat_ground() -> None:
+    sim = make_sim(make_buggy())
+    sim.vehicle.set_throttle(1.0)
+    sim.run(8.0)
+    assert sim.vehicle.position[0] > 20.0
+    assert not sim.vehicle.broken_links
+    assert sim.vehicle.energy_j < sim.vehicle.battery_capacity_j
+
+
+def test_reverse_throttle_drives_backward() -> None:
+    sim = make_sim(make_buggy())
+    sim.vehicle.set_throttle(-1.0)
+    sim.run(2.0)
+    assert sim.vehicle.position[0] < -2.0
+
+
+def test_zero_throttle_coasts_and_free_wheels_dont_drive() -> None:
+    sim = make_sim(make_buggy(motors=False))
+    sim.vehicle.set_throttle(1.0)
+    sim.run(3.0)
+    assert abs(sim.vehicle.position[0]) < 0.2
+    assert sim.vehicle.energy_j == sim.vehicle.battery_capacity_j
+    assert not sim.vehicle.core_has_drive()
+
+
+def test_truss_stays_rigid_while_driving() -> None:
+    sim = make_sim(make_buggy())
+    sim.vehicle.set_throttle(1.0)
+    sim.run(5.0)
+    for link in sim.vehicle.links.values():
+        a = sim.vehicle.nodes[link.node_a].body.position
+        b = sim.vehicle.nodes[link.node_b].body.position
+        assert abs((b - a).length - link.rest_length) / link.rest_length < 0.02
+
+
+def test_weak_beams_break_and_disconnect_core() -> None:
+    weak = replace(DEFAULT_CATALOG, beam=replace(DEFAULT_CATALOG.beam, break_force=20.0))
+    sim = make_sim(make_buggy(), catalog=weak)
+    sim.vehicle.set_throttle(1.0)
+    sim.run(2.0)
+    assert sim.vehicle.broken_links
+    assert all(lk.broken for lk in sim.vehicle.links.values())
+    assert not sim.vehicle.core_has_drive()
+    assert all(w.motor is None for w in sim.vehicle.wheels.values())
+
+
+def test_battery_runs_out_and_motors_go_limp() -> None:
+    sim = make_sim(make_buggy(), battery_j=500.0)
+    sim.vehicle.set_throttle(1.0)
+    sim.run(4.0)
+    assert sim.vehicle.energy_j == 0.0
+    assert sim.vehicle.energy_fraction == 0.0
+    assert all(w.motor is None or w.motor.max_force == 0.0 for w in sim.vehicle.wheels.values())
+
+
+def test_motor_rehomes_when_reaction_beam_breaks() -> None:
+    sim = make_sim(make_buggy())
+    vehicle = sim.vehicle
+    wheel = next(iter(vehicle.wheels.values()))
+    assert wheel.motor is not None
+    original_ref = wheel.motor.a
+    link = next(lk for lk in vehicle.links.values() if lk.body is original_ref)
+    vehicle._break(link)
+    vehicle._rehome_motors()
+    assert wheel.motor is not None
+    assert wheel.motor.a is not original_ref
+    assert wheel.motor in sim.world.space.constraints
+
+
+def test_spring_suspension_compresses_under_load() -> None:
+    design = make_buggy(motors=False)
+    rear_wheel = design.wheels[0]
+    top = design.nodes[2]
+    # replace the rear diagonal beam with a spring
+    beam = next(lk for lk in design.links if lk.joins(rear_wheel.node, top.id))
+    design.remove_link(beam.id)
+    design.connect(rear_wheel.node, top.id, LinkKind.SPRING)
+    for n in design.nodes:
+        if n.is_core:
+            n.ballast = 5
+    sim = make_sim(design)
+    sim.run(2.0)
+    spring = next(lk for lk in sim.vehicle.links.values() if lk.kind is LinkKind.SPRING)
+    a = sim.vehicle.nodes[spring.node_a].body.position
+    b = sim.vehicle.nodes[spring.node_b].body.position
+    assert (b - a).length < spring.rest_length
+    assert not spring.broken
