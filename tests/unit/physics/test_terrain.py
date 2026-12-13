@@ -1,5 +1,6 @@
 import itertools
 import statistics
+from dataclasses import replace
 
 import pymunk
 
@@ -25,20 +26,42 @@ def test_start_pad_is_flat_and_continuous_after() -> None:
     gen = TerrainGenerator(1, CFG)
     assert all(h == 0.0 for h in heights(gen, -10, CFG.start_pad_m))
     # no step at the pad edge
-    assert abs(gen.height(CFG.start_pad_m + 0.5)) < 0.01
+    assert abs(gen.height(CFG.start_pad_m + 0.5)) < 0.001
+
+
+def max_slope(gen: TerrainGenerator, start: float, end: float, step: float = 0.5) -> float:
+    hs = heights(gen, start, end, step)
+    return max(abs(b - a) / step for a, b in itertools.pairwise(hs))
 
 
 def test_terrain_gets_rougher_with_distance() -> None:
     gen = TerrainGenerator(7, CFG)
-    early = statistics.pstdev(heights(gen, 50, 450))
-    late = statistics.pstdev(heights(gen, 1500, 1900))
-    assert late > 2 * early
+    early = statistics.pstdev(heights(gen, 20, 120))
+    late = statistics.pstdev(heights(gen, 700, 800))
+    assert late > 3 * early
+    assert max_slope(gen, 700, 1000) > 2 * max_slope(gen, 20, 120)
 
 
-def test_amplitude_is_capped() -> None:
+def test_early_track_is_gentle() -> None:
+    for seed in range(1, 6):
+        gen = TerrainGenerator(seed, CFG)
+        assert max_slope(gen, 0, 100) < 0.35  # under ~20 degrees
+
+
+def test_difficulty_ramps_then_keeps_growing() -> None:
     gen = TerrainGenerator(7, CFG)
-    amplitude, _ = gen.difficulty(1_000_000)
-    assert amplitude == CFG.max_amplitude_m
+    pad, ramp = CFG.start_pad_m, CFG.ramp_distance_m
+    assert gen.difficulty(0) == 0.0
+    assert gen.difficulty(pad + ramp / 2) == 0.5
+    assert gen.difficulty(pad + ramp + 1000) == 1.0 + CFG.overdrive_per_km
+    full = gen.layer_amplitudes(pad + ramp)
+    assert all(a > 0 for a in full)
+    assert gen.layer_amplitudes(pad + ramp + 2000)[0] > full[0]
+
+
+def test_amplitude_scale_zero_is_flat() -> None:
+    gen = TerrainGenerator(7, replace(CFG, amplitude_scale=0.0))
+    assert set(heights(gen, 0, 2000, 7.0)) == {0.0}
 
 
 def test_stream_chunks_are_contiguous_and_recycled() -> None:

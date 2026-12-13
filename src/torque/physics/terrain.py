@@ -1,8 +1,11 @@
 """Endless, seeded terrain: a deterministic height function plus a chunk stream in the Space.
 
-The height at x is fractal value noise. Its amplitude and roughness grow with distance, so
-the further a vehicle gets, the harder the ground. The function is pure and depends only on
-(seed, x), so chunks join exactly and the same seed always gives the same track.
+The height at x is a sum of value-noise layers: rolling hills, bumps and fine roughness.
+Each layer's amplitude ramps up with distance at its own pace, and slopes are bounded by
+the ratio of amplitude to wavelength. So the early track is drivable by anything, and later
+sections test suspension, wheelbase and stability rather than throwing up unclimbable walls.
+The function is pure and depends only on (seed, x), so chunks join exactly and the same
+seed always gives the same track.
 """
 
 from __future__ import annotations
@@ -17,15 +20,24 @@ from torque.config import TerrainConfig
 from torque.physics.world import CollisionType
 
 _MASK64 = (1 << 64) - 1
-# (wavelength in metres, base weight, how strongly roughness boosts it)
-_OCTAVES: tuple[tuple[float, float, float], ...] = (
-    (45.0, 1.00, 0.0),
-    (17.0, 0.55, 0.3),
-    (6.5, 0.22, 1.0),
-    (2.3, 0.07, 1.6),
+
+
+@dataclass(frozen=True, slots=True)
+class _Layer:
+    wavelength_m: float
+    amplitude_m: float
+    """Peak amplitude once fully ramped in (slope is roughly 3 * amplitude / wavelength)."""
+    ramp_fraction: float
+    """Fraction of ``ramp_distance_m`` at which this layer reaches full amplitude."""
+
+
+_LAYERS: tuple[_Layer, ...] = (
+    _Layer(70.0, 5.0, 1.0),  # long hills
+    _Layer(23.0, 1.6, 0.8),  # hills
+    _Layer(7.5, 0.55, 0.5),  # bumps
+    _Layer(2.6, 0.14, 0.35),  # rough ground
 )
 _WALL_X = -12.0
-_BLEND_M = 25.0
 
 
 def _hash_unit(seed: int, octave: int, i: int) -> float:
@@ -52,29 +64,33 @@ class TerrainGenerator:
         self.seed = seed
         self.config = config
 
-    def difficulty(self, x: float) -> tuple[float, float]:
-        """(amplitude in metres, roughness multiplier) at x."""
+    def difficulty(self, x: float) -> float:
+        """Progress through the ramp: 0 at the pad edge, 1 when fully ramped, then growing."""
         cfg = self.config
-        d = max(0.0, x - cfg.start_pad_m) / 1000.0
-        amplitude = min(cfg.max_amplitude_m, cfg.base_amplitude_m + cfg.amplitude_growth_per_km * d)
-        roughness = 1.0 + cfg.roughness_growth_per_km * d
-        return amplitude, roughness
+        travelled = max(0.0, x - cfg.start_pad_m)
+        ramp = travelled / cfg.ramp_distance_m
+        if ramp <= 1.0:
+            return ramp
+        return 1.0 + cfg.overdrive_per_km * (travelled - cfg.ramp_distance_m) / 1000.0
+
+    def layer_amplitudes(self, x: float) -> list[float]:
+        d = self.difficulty(x)
+        overdrive = max(1.0, d)
+        scale = self.config.amplitude_scale
+        return [
+            scale * layer.amplitude_m * min(1.0, d / layer.ramp_fraction) * overdrive
+            for layer in _LAYERS
+        ]
 
     def height(self, x: float) -> float:
-        pad = self.config.start_pad_m
-        if x <= pad:
+        if x <= self.config.start_pad_m:
             return 0.0
-        amplitude, roughness = self.difficulty(x)
         total = 0.0
-        norm = 0.0
-        for k, (wavelength, weight, boost) in enumerate(_OCTAVES):
-            w = weight * (1.0 + boost * (roughness - 1.0))
-            total += w * _value_noise(self.seed, k, x / wavelength)
-            norm += weight
-        # remove the noise value at the pad edge so the ramp starts level, then ease in
-        blend = min(1.0, (x - pad) / _BLEND_M)
-        blend = blend * blend * (3.0 - 2.0 * blend)
-        return blend * amplitude * (total / norm) * 2.0
+        for k, (layer, amplitude) in enumerate(zip(_LAYERS, self.layer_amplitudes(x), strict=True)):
+            if amplitude:
+                offset = _value_noise(self.seed, k, self.config.start_pad_m / layer.wavelength_m)
+                total += amplitude * (_value_noise(self.seed, k, x / layer.wavelength_m) - offset)
+        return total
 
 
 @dataclass(slots=True)

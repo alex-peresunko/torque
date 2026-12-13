@@ -12,7 +12,7 @@ from torque.physics.terrain import TerrainGenerator, TerrainStream
 from torque.physics.vehicle import Vehicle
 from torque.physics.world import PhysicsWorld
 
-FLAT = TerrainConfig(base_amplitude_m=0.0, amplitude_growth_per_km=0.0)
+FLAT = TerrainConfig(amplitude_scale=0.0)
 
 
 @dataclass

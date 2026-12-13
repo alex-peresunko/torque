@@ -45,10 +45,12 @@ class TerrainConfig:
     chunk_length_m: float = 40.0
     segment_length_m: float = 0.5
     start_pad_m: float = 15.0
-    base_amplitude_m: float = 0.25
-    amplitude_growth_per_km: float = 4.0
-    max_amplitude_m: float = 3.5
-    roughness_growth_per_km: float = 1.5
+    ramp_distance_m: float = 600.0
+    """Distance after the start pad at which every terrain layer reaches its full amplitude."""
+    overdrive_per_km: float = 0.6
+    """Extra amplitude (fraction) per km beyond the ramp: the terrain never stops getting harder."""
+    amplitude_scale: float = 1.0
+    """Global multiplier on all layers (0 = flat ground, useful for tests)."""
     friction: float = 0.9
     keep_behind_m: float = 40.0
     generate_ahead_m: float = 80.0

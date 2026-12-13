@@ -193,7 +193,8 @@ class RunSession:
             self._stopped_since = None
 
         if now - self._progress_t >= self.rules.stuck_window_s:
-            self._end(EndReason.STUCK)
+            # a powerless vehicle that stopped making progress failed for that reason
+            self._end(powerless_reason or EndReason.STUCK)
 
     def _end(self, reason: EndReason) -> None:
         if self.result is None:
