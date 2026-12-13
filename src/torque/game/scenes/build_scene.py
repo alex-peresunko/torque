@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 from collections.abc import Callable
 
@@ -11,11 +12,27 @@ from torque.domain.design import VehicleDesign
 from torque.domain.persistence import PersistenceError
 from torque.domain.validation import Severity, has_errors
 from torque.game.editor import LEFT, BuildEditor, Tool
+from torque.game.render import prims
 from torque.game.render.camera import Camera
-from torque.game.render.draw import draw_design
+from torque.game.render.draw import draw_design, draw_ground
 from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.ui import theme
-from torque.game.ui.widgets import Button, ListPicker, TextPrompt, draw_panel, draw_text, wrap_text
+from torque.game.ui.icons import draw_tool_icon
+from torque.game.ui.widgets import (
+    Button,
+    IconPainter,
+    ListPicker,
+    TextPrompt,
+    draw_key_hints,
+    draw_keycap,
+    draw_label,
+    draw_meter,
+    draw_panel,
+    draw_pill,
+    draw_text,
+    keycap_width,
+    wrap_text,
+)
 
 TOOLBAR_W = 210
 PANEL_W = 300
@@ -31,6 +48,7 @@ _TOOL_KEYS = [
     pygame.K_9,
 ]
 _PICK_PX = 14
+_TOOLS_Y = 82
 _BUILTIN_PREFIX = "[starter] "
 
 Modal = TextPrompt | ListPicker
@@ -66,37 +84,51 @@ class BuildScene(Scene):
     # ---- layout --------------------------------------------------------------------------
 
     def _layout_buttons(self) -> None:
-        y = 54
+        x, w = 12, TOOLBAR_W - 24
+        y = _TOOLS_Y
         for i, tool in enumerate(Tool):
             button = Button(
-                pygame.Rect(12, y, TOOLBAR_W - 24, 32),
+                pygame.Rect(x, y, w, 34),
                 tool.label,
                 self._tool_setter(tool),
                 hotkey_hint=str(i + 1),
+                icon=self._icon_painter(tool),
             )
             self.tool_buttons[tool] = button
             self.buttons.append(button)
             y += 38
-        y += 14
+        self._file_label_y = y + 8
+        y += 26
         actions: list[tuple[str, str, Callable[[], None]]] = [
             ("New", "^N", self._new),
             ("Load", "^O", self._open_load),
             ("Save", "^S", self._open_save),
             ("Undo", "^Z", self.editor.undo),
-            ("Grid snap", "G", self._toggle_snap),
         ]
-        for label, hint, action in actions:
-            self.buttons.append(
-                Button(pygame.Rect(12, y, TOOLBAR_W - 24, 30), label, action, hotkey_hint=hint)
-            )
-            y += 36
+        half = (w - 6) // 2
+        for i, (label, hint, action) in enumerate(actions):
+            rect = pygame.Rect(x + (i % 2) * (half + 6), y + (i // 2) * 36, half, 32)
+            self.buttons.append(Button(rect, label, action, hotkey_hint=hint))
+        y += 72
+        self.snap_button = Button(
+            pygame.Rect(x, y, w, 32), "Grid snap", self._toggle_snap, hotkey_hint="G"
+        )
+        self.buttons.append(self.snap_button)
         self.run_button = Button(
-            pygame.Rect(12, self.height - 62, TOOLBAR_W - 24, 46),
-            "RUN  ▶",
+            pygame.Rect(x, self.height - 64, w, 48),
+            "Run  \u25b6",
             self._run,
             hotkey_hint="Enter",
+            primary=True,
         )
         self.buttons.append(self.run_button)
+
+    @staticmethod
+    def _icon_painter(tool: Tool) -> IconPainter:
+        def paint(surface: pygame.Surface, rect: pygame.Rect, active: bool) -> None:
+            draw_tool_icon(surface, tool, rect, active)
+
+        return paint
 
     def _tool_setter(self, tool: Tool) -> Callable[[], None]:
         def set_tool() -> None:
@@ -226,22 +258,24 @@ class BuildScene(Scene):
     def update(self, dt: float) -> None:
         for tool, button in self.tool_buttons.items():
             button.active = tool is self.editor.tool
+        self.snap_button.active = self.editor.snap
+        self.run_button.disabled = has_errors(self.editor.issues)
 
     # ---- drawing -------------------------------------------------------------------------
 
     def draw(self, surface: pygame.Surface) -> None:
-        surface.fill(theme.BUILD_BG)
         self._draw_workspace(surface)
         self._draw_toolbar(surface)
         self._draw_panel(surface)
         if self.status is not None:
             text, color = self.status
+            font = self.ctx.fonts.normal
+            pill = pygame.Rect(0, 0, font.size(text)[0] + 40, 34)
+            pill.midbottom = (self.viewport.centerx, self.height - 16)
+            draw_panel(surface, pill, 225, radius=17)
+            prims.circle(surface, (pill.x + 18, pill.centery), 4, color)
             draw_text(
-                surface,
-                self.ctx.fonts.normal,
-                text,
-                (self.viewport.x + 16, self.height - 34),
-                color,
+                surface, font, text, (pill.x + 30, pill.centery), theme.TEXT, anchor="midleft"
             )
         if self.modal is not None:
             self.modal.draw(surface, self.ctx.fonts)
@@ -250,24 +284,21 @@ class BuildScene(Scene):
         cam = self.camera
         area = self.ctx.config.rules.build_area
         surface.set_clip(self.viewport)
+        surface.blit(
+            prims.vertical_gradient(
+                self.viewport.size, ((0.0, theme.BUILD_BG_TOP), (1.0, theme.BUILD_BG))
+            ),
+            self.viewport.topleft,
+        )
+        x_lo, x_hi = cam.visible_x_range(margin_m=1.0)
+        draw_ground(surface, cam, [(x_lo, 0.0), (x_hi, 0.0)], lambda _x: 0.0)
+
         x0, y0 = cam.world_to_screen(area.min_x, area.max_y)
         x1, y1 = cam.world_to_screen(area.max_x, area.min_y)
         area_rect = pygame.Rect(round(x0), round(y0), round(x1 - x0), round(y1 - y0))
-        pygame.draw.rect(surface, theme.BUILD_AREA, area_rect)
-        if self.editor.snap:
-            g = self.editor.grid_m
-            steps_x = round((area.max_x - area.min_x) / g)
-            steps_y = round((area.max_y - area.min_y) / g)
-            for i in range(steps_x + 1):
-                sx, _ = cam.world_to_screen(area.min_x + i * g, 0)
-                pygame.draw.line(surface, theme.BUILD_GRID, (sx, y0), (sx, y1))
-            for j in range(steps_y + 1):
-                _, sy = cam.world_to_screen(0, area.min_y + j * g)
-                pygame.draw.line(surface, theme.BUILD_GRID, (x0, sy), (x1, sy))
-        pygame.draw.rect(surface, theme.BUILD_AREA_EDGE, area_rect, 1)
-        gx0, gy = cam.world_to_screen(area.min_x - 2, 0)
-        gx1, _ = cam.world_to_screen(area.max_x + 2, 0)
-        pygame.draw.line(surface, theme.GROUND_LINE, (gx0, gy), (gx1, gy), 3)
+        prims.rounded_rect(surface, area_rect, (*theme.BUILD_AREA, 150), 4)
+        self._draw_grid(surface, area_rect)
+        self._draw_area_frame(surface, area_rect)
 
         issues = self.editor.issues
         bad_nodes = {n for i in issues if i.severity is Severity.ERROR for n in i.node_ids}
@@ -288,89 +319,202 @@ class BuildScene(Scene):
             color = theme.OK if preview.valid else theme.ERROR
             a = cam.world_to_screen(*preview.start)
             b = cam.world_to_screen(*preview.end)
-            pygame.draw.line(surface, color, a, b, 3)
-            draw_text(
+            prims.dashed_line(surface, a, b, 3, color)
+            prims.circle(surface, b, 5, color)
+            draw_pill(
                 surface,
-                self.ctx.fonts.small,
+                self.ctx.fonts.label,
                 f"{preview.length:.2f} m",
-                (b[0] + 12, b[1] - 18),
+                (b[0] + 36, b[1] - 18),
                 color,
+                text_color=theme.PANEL,
             )
         surface.set_clip(None)
 
+    def _draw_grid(self, surface: pygame.Surface, area_rect: pygame.Rect) -> None:
+        cam = self.camera
+        area = self.ctx.config.rules.build_area
+        g = self.editor.grid_m if self.editor.snap else 1.0
+        steps_x = round((area.max_x - area.min_x) / g)
+        steps_y = round((area.max_y - area.min_y) / g)
+        for i in range(1, steps_x):
+            wx = area.min_x + i * g
+            sx, _ = cam.world_to_screen(wx, 0)
+            major = abs(wx - round(wx)) < 1e-6
+            color = theme.BUILD_GRID_MAJOR if major else theme.BUILD_GRID
+            pygame.draw.line(surface, color, (sx, area_rect.top), (sx, area_rect.bottom - 1))
+        for j in range(1, steps_y):
+            wy = area.min_y + j * g
+            _, sy = cam.world_to_screen(0, wy)
+            major = abs(wy - round(wy)) < 1e-6
+            color = theme.BUILD_GRID_MAJOR if major else theme.BUILD_GRID
+            pygame.draw.line(surface, color, (area_rect.left, sy), (area_rect.right - 1, sy))
+        # metre labels along the left edge
+        for m in range(int(area.min_y) + 1, int(area.max_y) + 1):
+            _, sy = cam.world_to_screen(0, m)
+            draw_text(
+                surface,
+                self.ctx.fonts.label,
+                f"{m} m",
+                (area_rect.left - 8, sy),
+                theme.TEXT_FAINT,
+                anchor="midright",
+            )
+
+    def _draw_area_frame(self, surface: pygame.Surface, area_rect: pygame.Rect) -> None:
+        edge = theme.BUILD_AREA_EDGE
+        pygame.draw.rect(surface, theme.shade(edge, 0.55), area_rect, 1, border_radius=4)
+        arm = 18
+        for cx, cy, dx, dy in (
+            (area_rect.left, area_rect.top, 1, 1),
+            (area_rect.right - 1, area_rect.top, -1, 1),
+            (area_rect.left, area_rect.bottom - 1, 1, -1),
+            (area_rect.right - 1, area_rect.bottom - 1, -1, -1),
+        ):
+            prims.line(surface, (cx, cy), (cx + dx * arm, cy), 3, edge)
+            prims.line(surface, (cx, cy), (cx, cy + dy * arm), 3, edge)
+        area = self.ctx.config.rules.build_area
+        size = f"BUILD AREA  {area.max_x - area.min_x:g} x {area.max_y - area.min_y:g} m"
+        draw_label(
+            surface, self.ctx.fonts.label, size, (area_rect.left + 2, area_rect.top - 20), edge
+        )
+
     def _draw_toolbar(self, surface: pygame.Surface) -> None:
+        fonts = self.ctx.fonts
         rect = pygame.Rect(0, 0, TOOLBAR_W, self.height)
         pygame.draw.rect(surface, theme.PANEL, rect)
         pygame.draw.line(surface, theme.PANEL_EDGE, rect.topright, rect.bottomright)
-        draw_text(surface, self.ctx.fonts.large, "TORQUE", (16, 14), theme.ACCENT)
+        draw_logo(surface, (28, 32))
+        draw_text(surface, fonts.title, "TORQUE", (48, 32), theme.TEXT, anchor="midleft")
+        draw_label(surface, fonts.label, "Parts & tools", (16, _TOOLS_Y - 20))
+        draw_label(surface, fonts.label, "Design", (16, self._file_label_y))
         for button in self.buttons:
-            button.draw(surface, self.ctx.fonts)
-        snap_state = "on" if self.editor.snap else "off"
-        draw_text(
-            surface,
-            self.ctx.fonts.small,
-            f"grid {snap_state}",
-            (16, self.run_button.rect.y - 26),
-            theme.TEXT_DIM,
-        )
+            button.draw(surface, fonts)
 
     def _draw_panel(self, surface: pygame.Surface) -> None:
         fonts = self.ctx.fonts
         rect = pygame.Rect(self.width - PANEL_W, 0, PANEL_W, self.height)
         pygame.draw.rect(surface, theme.PANEL, rect)
         pygame.draw.line(surface, theme.PANEL_EDGE, rect.topleft, rect.bottomleft)
-        x, y = rect.x + 16, 16
-        inner = PANEL_W - 32
+        x, y = rect.x + 18, 18
+        inner = PANEL_W - 36
+        right = x + inner
         design = self.editor.design
-        draw_text(surface, fonts.large, design.name, (x, y))
-        y += 40
+        catalog = self.ctx.catalog
+
+        draw_label(surface, fonts.label, "Vehicle", (x, y))
+        draw_text(surface, fonts.title, design.name, (x, y + 14))
+        y += 58
 
         budget = self.ctx.config.rules.budget
-        cost = design.cost(self.ctx.catalog)
-        draw_text(surface, fonts.normal, f"Budget  {cost} / {budget}", (x, y))
-        y += 24
-        bar = pygame.Rect(x, y, inner, 12)
-        pygame.draw.rect(surface, theme.BUTTON, bar, border_radius=3)
-        fill = bar.copy()
-        fill.width = round(bar.width * min(1.0, cost / budget))
-        pygame.draw.rect(surface, theme.ERROR if cost > budget else theme.OK, fill, border_radius=3)
-        y += 22
-        draw_text(surface, fonts.normal, f"Mass    {design.mass(self.ctx.catalog):.0f} kg", (x, y))
-        y += 24
-        best = self.ctx.scores.best(design.name, self.seed)
-        draw_text(surface, fonts.normal, f"Seed    {self.seed}", (x, y))
-        y += 22
-        draw_text(surface, fonts.small, "[ / ]: change seed    R: random", (x, y), theme.TEXT_DIM)
-        y += 22
-        best_text = f"{best.distance_m:.1f} m" if best else "—"
-        draw_text(surface, fonts.normal, f"Best    {best_text}", (x, y))
-        y += 36
+        cost = design.cost(catalog)
+        draw_label(surface, fonts.label, "Budget", (x, y))
+        over = cost > budget
+        draw_text(
+            surface,
+            fonts.bold,
+            f"{cost} / {budget}",
+            (right, y - 3),
+            theme.ERROR if over else theme.TEXT,
+            anchor="topright",
+        )
+        draw_meter(
+            surface,
+            pygame.Rect(x, y + 20, inner, 8),
+            cost / budget,
+            theme.ERROR if over else theme.ACCENT,
+        )
+        y += 42
+        stats = [
+            ("Mass", f"{design.mass(catalog):.0f} kg"),
+            (
+                "Parts",
+                f"{len(design.nodes)} nodes  {len(design.links)} links  "
+                f"{len(design.wheels)} wheels",
+            ),
+        ]
+        for label, value in stats:
+            draw_text(surface, fonts.normal, label, (x, y), theme.TEXT_DIM)
+            draw_text(surface, fonts.normal, value, (right, y), anchor="topright")
+            y += 22
+        y = self._divider(surface, x, y + 6, inner)
 
-        draw_text(surface, fonts.normal, "Issues", (x, y), theme.TEXT_DIM)
-        y += 24
+        draw_label(surface, fonts.label, "Track seed", (x, y))
+        draw_text(surface, fonts.large, str(self.seed), (x, y + 14), theme.ACCENT)
+        hint_x = right - (
+            keycap_width(fonts.label, "[")
+            + keycap_width(fonts.label, "]")
+            + keycap_width(fonts.label, "R")
+            + 8
+        )
+        for key in ("[", "]", "R"):
+            cap = draw_keycap(surface, fonts.label, key, (hint_x, y + 17))
+            hint_x = cap.right + 4
+        y += 46
+        best = self.ctx.scores.best(design.name, self.seed)
+        best_text = f"{best.distance_m:.1f} m" if best else "no runs yet"
+        draw_text(surface, fonts.normal, "Best on this track", (x, y), theme.TEXT_DIM)
+        draw_text(surface, fonts.bold, best_text, (right, y), anchor="topright")
+        y = self._divider(surface, x, y + 28, inner)
+
+        draw_label(surface, fonts.label, "Checks", (x, y))
+        y += 20
         issues = self.editor.issues
         if not issues:
-            draw_text(surface, fonts.normal, "Ready to run!", (x, y), theme.OK)
+            prims.circle(surface, (x + 5, y + 9), 4, theme.OK)
+            draw_text(surface, fonts.bold, "Ready to run", (x + 16, y), theme.OK)
             y += 24
         for issue in issues:
             color = theme.ERROR if issue.severity is Severity.ERROR else theme.WARN
-            for line in wrap_text(fonts.small, "• " + issue.message, inner):
-                draw_text(surface, fonts.small, line, (x, y), color)
+            prims.circle(surface, (x + 5, y + 9), 4, color)
+            for line in wrap_text(fonts.small, issue.message, inner - 16):
+                draw_text(surface, fonts.small, line, (x + 16, y + 1), theme.TEXT)
                 y += 18
-            y += 4
+            y += 6
 
-        y = max(y + 16, self.height - 210)
-        draw_panel(surface, pygame.Rect(x - 6, y - 6, inner + 12, 196), 160)
-        draw_text(surface, fonts.normal, self.editor.tool.label, (x, y), theme.ACCENT)
-        y += 24
-        for line in wrap_text(fonts.small, self.editor.tool.hint, inner):
-            draw_text(surface, fonts.small, line, (x, y), theme.TEXT)
+        self._draw_tool_card(surface, pygame.Rect(x - 6, self.height - 206, inner + 12, 190))
+
+    def _divider(self, surface: pygame.Surface, x: int, y: int, width: int) -> int:
+        pygame.draw.line(surface, theme.PANEL_EDGE, (x, y), (x + width, y))
+        return y + 14
+
+    def _draw_tool_card(self, surface: pygame.Surface, card: pygame.Rect) -> None:
+        fonts = self.ctx.fonts
+        prims.rounded_rect(
+            surface, card, (*theme.PANEL_RAISED, 255), 10, border=(*theme.PANEL_EDGE, 255)
+        )
+        tool = self.editor.tool
+        icon = pygame.Rect(card.x + 14, card.y + 12, 24, 24)
+        draw_tool_icon(surface, tool, icon, True)
+        draw_text(
+            surface,
+            fonts.bold,
+            tool.label,
+            (icon.right + 10, icon.centery),
+            theme.ACCENT,
+            anchor="midleft",
+        )
+        y = icon.bottom + 8
+        for line in wrap_text(fonts.small, tool.hint, card.width - 28):
+            draw_text(surface, fonts.small, line, (card.x + 14, y), theme.TEXT)
             y += 18
-        y += 8
-        for line in (
-            "Right-click: delete",
-            "Wheel: zoom   Ctrl+Z / Ctrl+Y: undo/redo",
-            "Esc: quit",
+        y = card.bottom - 3 * 26 - 6
+        for hints in (
+            [("RMB", "delete"), ("Wheel", "zoom")],
+            [("Ctrl|Z", "undo"), ("Ctrl|Y", "redo")],
+            [("Enter", "run"), ("Esc", "quit")],
         ):
-            draw_text(surface, fonts.small, line, (x, y), theme.TEXT_DIM)
-            y += 18
+            draw_key_hints(surface, fonts, hints, (card.x + 14, y), theme.TEXT_DIM)
+            y += 26
+
+
+def draw_logo(surface: pygame.Surface, center: tuple[float, float]) -> None:
+    """Small gear mark used next to the wordmark."""
+    teeth = 8
+    gear: list[tuple[float, float]] = []
+    for k in range(teeth * 2):
+        a = k * math.pi / teeth
+        r = 13 if k % 2 == 0 else 10
+        gear.append((center[0] + math.cos(a) * r, center[1] + math.sin(a) * r))
+    prims.polygon(surface, gear, theme.ACCENT)
+    prims.circle(surface, center, 5, theme.PANEL)

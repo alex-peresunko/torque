@@ -100,7 +100,7 @@ def _draw_tufts(
         bx, by = camera.world_to_screen(x, height(x))
         h = blade * (0.7 + 0.6 * hash01(i, 23))
         for k, lean in enumerate((-0.45, 0.0, 0.4)):
-            color = theme.GRASS_DARK if k == 1 else theme.GRASS
+            color = theme.GRASS_LIGHT if k == 1 else theme.GRASS
             tip = (bx + lean * h + (k - 1) * 2, by - h * (1.0 if k == 1 else 0.75))
             prims.polygon(
                 surface,
