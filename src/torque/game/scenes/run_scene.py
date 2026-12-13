@@ -5,8 +5,10 @@ from __future__ import annotations
 import pygame
 
 from torque.domain.design import VehicleDesign
+from torque.game.render import prims
+from torque.game.render.backdrop import Backdrop
 from torque.game.render.camera import Camera
-from torque.game.render.draw import draw_distance_markers, draw_terrain, draw_vehicle, make_sky
+from torque.game.render.draw import draw_distance_markers, draw_terrain, draw_vehicle
 from torque.game.render.hud import draw_hud, draw_results
 from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.physics.session import FixedStepper, RunSession, ThrottleMode
@@ -20,7 +22,7 @@ class RunScene(Scene):
         self.design = design.model_copy(deep=True)
         self.seed = seed
         display = ctx.config.display
-        self.sky = make_sky((display.width, display.height))
+        self.backdrop = Backdrop((display.width, display.height), seed)
         self.camera = Camera((0, 0, display.width, display.height), display.pixels_per_metre)
         self._manual = False
         self._start()
@@ -59,6 +61,7 @@ class RunScene(Scene):
         backward = keys[pygame.K_a] or keys[pygame.K_LEFT]
         self.session.set_manual_throttle(float(forward) - float(backward))
 
+        self.backdrop.update(dt)
         for _ in range(self.stepper.consume(dt)):
             self.session.step()
 
@@ -75,11 +78,15 @@ class RunScene(Scene):
                 self.best_m = result.distance_m
 
     def draw(self, surface: pygame.Surface) -> None:
-        surface.blit(self.sky, (0, 0))
         fonts = self.ctx.fonts
-        draw_terrain(surface, self.camera, self.session.terrain)
-        draw_distance_markers(surface, self.camera, self.session.terrain, fonts.small, self.start_x)
-        draw_vehicle(surface, self.camera, self.session.vehicle)
+        terrain = self.session.terrain
+        self.backdrop.draw(surface, self.camera)
+        draw_terrain(surface, self.camera, terrain)
+        draw_distance_markers(
+            surface, self.camera, terrain, fonts, self.start_x, best_m=self.best_m
+        )
+        draw_vehicle(surface, self.camera, self.session.vehicle, terrain.generator.height)
+        surface.blit(prims.vignette(surface.get_size()), (0, 0))
         draw_hud(surface, fonts, self.session, self.best_m)
         if self.session.result is not None:
             draw_results(
