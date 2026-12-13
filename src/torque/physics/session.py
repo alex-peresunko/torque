@@ -11,6 +11,7 @@ import pymunk
 
 from torque.config import Config
 from torque.domain.design import VehicleDesign
+from torque.domain.inputs import InputEvent, InputKind
 from torque.domain.parts import DEFAULT_CATALOG, Catalog
 from torque.domain.validation import has_errors, validate
 from torque.physics.factory import VehicleFactory
@@ -112,6 +113,10 @@ class RunSession:
         self.throttle_mode = ThrottleMode.AUTO
         self.manual_throttle = 0.0
         self.result: RunResult | None = None
+        self.steps = 0
+        """Physics steps taken so far."""
+        self.inputs: list[InputEvent] = []
+        """Every input that changed something, in order: replaying them reproduces the run."""
         self._start_x = self.vehicle.position[0]
         self._max_x = self._start_x
         self._core_hit = False
@@ -142,26 +147,56 @@ class RunSession:
     # ---- control -------------------------------------------------------------------------
 
     def toggle_throttle_mode(self) -> ThrottleMode:
+        if self.is_over:
+            return self.throttle_mode
+        self._record(InputKind.THROTTLE_MODE)
         self.throttle_mode = (
             ThrottleMode.MANUAL if self.throttle_mode is ThrottleMode.AUTO else ThrottleMode.AUTO
         )
         return self.throttle_mode
 
     def set_manual_throttle(self, value: float) -> None:
-        self.manual_throttle = max(-1.0, min(1.0, value))
+        value = max(-1.0, min(1.0, value))
+        if value != self.manual_throttle and not self.is_over:
+            self._record(InputKind.THROTTLE, value)
+            self.manual_throttle = value
 
     def set_thrust(self, on: bool) -> None:
         """Fire every thruster while ``on`` (the thrust key is held)."""
-        self.vehicle.set_thrust(on and not self.is_over)
+        on = on and not self.is_over
+        if on != self.vehicle.thrust:
+            if not self.is_over:
+                self._record(InputKind.THRUST, 1.0 if on else 0.0)
+            self.vehicle.set_thrust(on)
 
     def toggle_actuators(self) -> bool:
         """Extend/retract every piston and swing every hinge. Returns the new state."""
         if self.is_over:
             return self.vehicle.actuators_on
+        self._record(InputKind.ACTUATORS)
         return self.vehicle.toggle_actuators()
 
     def abort(self) -> None:
+        if not self.is_over:
+            self._record(InputKind.ABORT)
         self._end(EndReason.USER_ABORT)
+
+    def apply(self, event: InputEvent) -> None:
+        """Give a recorded input again (replays)."""
+        match event.kind:
+            case InputKind.THROTTLE_MODE:
+                self.toggle_throttle_mode()
+            case InputKind.THROTTLE:
+                self.set_manual_throttle(event.value)
+            case InputKind.THRUST:
+                self.set_thrust(event.value > 0.5)
+            case InputKind.ACTUATORS:
+                self.toggle_actuators()
+            case InputKind.ABORT:
+                self.abort()
+
+    def _record(self, kind: InputKind, value: float = 0.0) -> None:
+        self.inputs.append(InputEvent(step=self.steps, kind=kind, value=value))
 
     # ---- simulation ----------------------------------------------------------------------
 
@@ -174,6 +209,7 @@ class RunSession:
         self.vehicle.before_step(self.world.dt)
         self.world.step()
         self.vehicle.after_step(self.world.dt)
+        self.steps += 1
         x = self.vehicle.position[0]
         self._max_x = max(self._max_x, x)
         self.terrain.update(x)
