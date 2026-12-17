@@ -123,6 +123,16 @@ void main() {
 }
 """
 
+_COPY_FRAGMENT = """
+#version 330
+uniform sampler2D u_tex;
+in vec2 v_uv;
+out vec4 f_color;
+void main() {
+    f_color = texture(u_tex, v_uv);
+}
+"""
+
 _BLUR_FRAGMENT = """
 #version 330
 uniform sampler2D u_tex;
@@ -184,10 +194,10 @@ class GLCanvas(Canvas):
             self.program,
             [(self.vbo, "2f 2f 4f 2f 4f", "in_pos", "in_uv", "in_color", "in_local", "in_shape")],
         )
-        quad = array("f", [-1, -1, 1, -1, -1, 1, 1, 1])
-        self.blur_vao = ctx.vertex_array(
-            self.blur_program, [(ctx.buffer(quad.tobytes()), "2f", "in_pos")]
-        )
+        quad = ctx.buffer(array("f", [-1, -1, 1, -1, -1, 1, 1, 1]).tobytes())
+        self.blur_vao = ctx.vertex_array(self.blur_program, [(quad, "2f", "in_pos")])
+        self.copy_program = ctx.program(vertex_shader=_BLUR_VERTEX, fragment_shader=_COPY_FRAGMENT)
+        self.copy_vao = ctx.vertex_array(self.copy_program, [(quad, "2f", "in_pos")])
         self.store = TextureStore(ctx, before_reset=self._flush)
         self._data = array("f")
         self._texture: moderngl.Texture = self.store.atlas.texture
@@ -218,10 +228,16 @@ class GLCanvas(Canvas):
         self.ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
         self.main.msaa.clear(0.0, 0.0, 0.0, 1.0)
 
-    def present(self, screen: moderngl.Framebuffer) -> None:
-        """Resolve the frame onto ``screen`` (the window's framebuffer)."""
+    def present_to_screen(self, screen: moderngl.Framebuffer, size: tuple[int, int]) -> None:
+        """Resolve the frame and draw it over ``screen``, the window's ``size`` px framebuffer."""
         self._flush()
-        self.ctx.copy_framebuffer(screen, self.main.msaa)
+        self.ctx.copy_framebuffer(self.main.resolved, self.main.msaa)
+        screen.use()
+        self.ctx.viewport = (0, 0, *size)
+        self.ctx.disable(moderngl.BLEND)
+        self.main.texture.use(0)
+        self.copy_vao.render(moderngl.TRIANGLE_STRIP)
+        self.ctx.enable(moderngl.BLEND)
 
     def read_pixels(self) -> pygame.Surface:
         """The frame so far at device resolution (for tests and screenshots)."""

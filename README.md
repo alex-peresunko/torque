@@ -21,6 +21,10 @@ make run        # or: uv sync && uv run torque
 
 Run `make help` to see every target.
 
+Torque runs on Windows, macOS and Linux. It draws with the GPU (OpenGL 3.3) at your screen's
+full resolution and refresh rate. On machines without it (old drivers, remote desktops, virtual
+machines) it falls back to software drawing by itself; `uv run torque --software` forces that.
+
 Designs and best scores are saved under `~/.torque/`. Set `TORQUE_HOME` to use a different folder.
 
 ## How to play
