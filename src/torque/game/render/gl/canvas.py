@@ -25,7 +25,7 @@ import numpy as np
 import pygame
 
 from torque.game.render import prims
-from torque.game.render.canvas import Anchor, AnyColor, Canvas, Frozen, Point, anchored
+from torque.game.render.canvas import Anchor, AnyColor, Canvas, Frozen, Point, RectLike, anchored
 from torque.game.render.gl.geometry import is_convex, triangle_indices
 from torque.game.render.gl.textures import Region, TextureStore
 from torque.game.ui import theme
@@ -350,7 +350,7 @@ class GLCanvas(Canvas):
             ax, ay, bx, by = ax - ux, ay - uy, bx + ux, by + uy
         self._segment((ax, ay), (bx, by), float(width), color, round_caps=False)
 
-    def ellipse(self, rect: pygame.Rect, color: AnyColor) -> None:
+    def ellipse(self, rect: RectLike, color: AnyColor) -> None:
         rx, ry = rect.width / 2, rect.height / 2
         if rx <= 0 or ry <= 0:
             return
@@ -363,12 +363,12 @@ class GLCanvas(Canvas):
             (_ELLIPSE, min(rx, ry), 0.0, 0.0),
         )
 
-    def fill_rect(self, rect: pygame.Rect, color: AnyColor) -> None:
+    def fill_rect(self, rect: RectLike, color: AnyColor) -> None:
         x0, y0, x1, y1 = rect.left, rect.top, rect.right, rect.bottom
         self.polygon([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], color)
 
     def rect_outline(
-        self, rect: pygame.Rect, color: AnyColor, width: int = 1, radius: int = 0
+        self, rect: RectLike, color: AnyColor, width: int = 1, radius: int = 0
     ) -> None:
         self._round_box(rect, color, radius, border=width)
 
@@ -376,7 +376,7 @@ class GLCanvas(Canvas):
 
     def rounded_rect(
         self,
-        rect: pygame.Rect,
+        rect: RectLike,
         fill: AnyColor,
         radius: int = 8,
         *,
@@ -392,7 +392,7 @@ class GLCanvas(Canvas):
 
     def drop_shadow(
         self,
-        rect: pygame.Rect,
+        rect: RectLike,
         radius: int = 8,
         *,
         blur: int = 12,
@@ -461,12 +461,15 @@ class GLCanvas(Canvas):
         *,
         anchor: Anchor = "topleft",
     ) -> pygame.Rect:
-        rect = pygame.Rect((0, 0), font.size(text))
-        setattr(rect, anchor, (round(pos[0]), round(pos[1])))
+        size = font.size(text)
+        rect = pygame.Rect((0, 0), size)
+        setattr(rect, anchor, (round(pos[0]), round(pos[1])))  # layout, as in software
         if text and rect.width > 1:
             scaled = theme.scaled_font(font, self._scale)
             k = self._scale
-            x, y = rect.x, rect.y
+            # drawn where asked, on the nearest device pixel: smooth when moving, still crisp
+            x, y = anchored(size, pos, anchor)
+            x, y = round(x * k) / k, round(y * k) / k
             for char, edge in zip(text, self.store.layout(scaled, text), strict=True):
                 if char.isspace():
                     continue
@@ -671,7 +674,7 @@ class GLCanvas(Canvas):
             data.extend((x, y, 0.0, 0.0, *c, lx, ly, *shape))
 
     def _round_box(
-        self, rect: pygame.Rect, color: AnyColor, radius: float, *, border: float = 0.0
+        self, rect: RectLike, color: AnyColor, radius: float, *, border: float = 0.0
     ) -> None:
         if rect.width <= 0 or rect.height <= 0:
             return

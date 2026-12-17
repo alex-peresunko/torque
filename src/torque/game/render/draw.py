@@ -305,13 +305,13 @@ def _draw_soil_detail(
         layer = palette.top if depth < 0.75 else palette.mid if depth < 2.3 else palette.deep
         if r < 0.4:
             size = camera.scale(0.05 + 0.08 * hash01(i, 14))
-            rect = pygame.Rect(0, 0, max(2, round(size * 2.2)), max(2, round(size * 1.4)))
-            rect.center = (round(cx), round(cy))
+            rect = pygame.FRect(0, 0, max(2.0, size * 2.2), max(2.0, size * 1.4))
+            rect.center = (cx, cy)
             color = theme.lerp_color(palette.pebble, layer, 0.25 * (depth > 1.5))
             canvas.ellipse(rect.move(0, 2), theme.shade(layer, 0.72))
             canvas.ellipse(rect, color)
-            shine = rect.inflate(-rect.width // 2, -rect.height // 2).move(
-                rect.width // 8, -rect.height // 6
+            shine = rect.inflate(-rect.width / 2, -rect.height / 2).move(
+                rect.width / 8, -rect.height / 6
             )
             if shine.width >= 2:
                 canvas.ellipse(shine, theme.shade(color, 1.18))
@@ -343,8 +343,8 @@ def _draw_surface_stones(
         bx, by = camera.world_to_screen(x, height(x))
         w = camera.scale(0.12 + 0.14 * hash01(i, 53))
         h = w * 0.6
-        rect = pygame.Rect(0, 0, max(3, round(w * 2)), max(2, round(h * 2)))
-        rect.midbottom = (round(bx), round(by + h * 0.6))
+        rect = pygame.FRect(0, 0, max(3.0, w * 2), max(2.0, h * 2))
+        rect.midbottom = (bx, by + h * 0.6)
         color = theme.shade(palette.pebble, 0.85 + 0.2 * hash01(i, 54))
         canvas.ellipse(rect, theme.shade(color, 0.7))
         canvas.ellipse(rect.inflate(-2, -2).move(1, -1), color)
@@ -489,8 +489,8 @@ def draw_zone_signs(
         level = "REST" if zone.level == 0 else f"LV {zone.level}"
         title_w, title_h = fonts.label.size(title)
         level_w, _ = fonts.label.size(level)
-        board = pygame.Rect(0, 0, title_w + level_w + 38, title_h + 14)
-        board.midbottom = (round(top[0]), round(top[1]) + 4)
+        board = pygame.FRect(0, 0, title_w + level_w + 38, title_h + 14)
+        board.midbottom = (top[0], top[1] + 4)
         palette = ground_palette(zone.kind)
         canvas.drop_shadow(board, 6, blur=6, offset=(0, 3), alpha=80)
         canvas.rounded_rect(
@@ -521,14 +521,14 @@ def draw_fuel_boxes(canvas: Canvas, camera: Camera, fuel: FuelBoxes) -> None:
     for box in fuel.between(x0, x1):
         cx, base_y = camera.world_to_screen(box.x, box.y)
         w, h = camera.scale(_BOX_W_M), camera.scale(_BOX_H_M)
-        body = pygame.Rect(0, 0, max(6, round(w)), max(5, round(h)))
-        body.midbottom = (round(cx), round(base_y) + 1)
+        body = pygame.FRect(0, 0, max(6.0, w), max(5.0, h))
+        body.midbottom = (cx, base_y + 1)
         if box.collected:
             corners = [body.topleft, body.topright, body.bottomright, body.bottomleft]
             canvas.polygon(corners, (*theme.TEXT, 40))
             continue
         canvas.glow(body.center, round(w * 1.1), theme.OK, 70)
-        cap = pygame.Rect(0, 0, max(3, round(w * 0.3)), max(2, round(h * 0.14)))
+        cap = pygame.FRect(0, 0, max(3.0, w * 0.3), max(2.0, h * 0.14))
         cap.midbottom = (body.centerx, body.top + 1)
         radius = max(2, round(h * 0.16))
         canvas.rounded_rect(cap, (*theme.MARKER, 255), max(1, radius // 2))

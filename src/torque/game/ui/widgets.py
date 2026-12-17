@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import pygame
 
-from torque.game.render.canvas import Anchor, Canvas
+from torque.game.render.canvas import Anchor, Canvas, as_rect
 from torque.game.ui import theme
 
 PANEL_RADIUS = 10
@@ -142,11 +142,11 @@ def draw_pill(
     pad: tuple[int, int] = (10, 4),
 ) -> pygame.Rect:
     w, h = font.size(text)
-    rect = pygame.Rect(0, 0, w + 2 * pad[0], h + 2 * pad[1])
-    rect.center = (round(center[0]), round(center[1]))
-    canvas.rounded_rect(rect, (*fill, alpha), rect.height // 2)
+    rect = pygame.FRect(0, 0, w + 2 * pad[0], h + 2 * pad[1])
+    rect.center = center  # fractional: pills on moving things glide on the GPU canvas
+    canvas.rounded_rect(rect, (*fill, alpha), round(rect.height) // 2)
     draw_text(canvas, font, text, rect.center, text_color, center=True)
-    return rect
+    return as_rect(rect)
 
 
 def draw_meter(

@@ -23,6 +23,8 @@ from torque.game.ui import theme
 
 Point = tuple[float, float]
 AnyColor = theme.Color | theme.RGBA
+RectLike = pygame.Rect | pygame.FRect
+"""Rects may be fractional: the GPU canvas places them between pixels."""
 Anchor = Literal[
     "topleft",
     "topright",
@@ -34,6 +36,14 @@ Anchor = Literal[
     "midright",
     "center",
 ]
+
+
+def as_rect(rect: RectLike) -> pygame.Rect:
+    """The whole-pixel rect nearest ``rect``."""
+    if isinstance(rect, pygame.Rect):
+        return rect
+    left, top = round(rect.left), round(rect.top)
+    return pygame.Rect(left, top, round(rect.right) - left, round(rect.bottom) - top)
 
 
 def anchored(size: tuple[float, float], pos: Point, anchor: Anchor) -> Point:
@@ -141,15 +151,15 @@ class Canvas(ABC):
         """A thin, unrounded line for rules and grid lines."""
 
     @abstractmethod
-    def ellipse(self, rect: pygame.Rect, color: AnyColor) -> None: ...
+    def ellipse(self, rect: RectLike, color: AnyColor) -> None: ...
 
     @abstractmethod
-    def fill_rect(self, rect: pygame.Rect, color: AnyColor) -> None:
+    def fill_rect(self, rect: RectLike, color: AnyColor) -> None:
         """Axis-aligned rectangle; a translucent colour blends over what is below."""
 
     @abstractmethod
     def rect_outline(
-        self, rect: pygame.Rect, color: AnyColor, width: int = 1, radius: int = 0
+        self, rect: RectLike, color: AnyColor, width: int = 1, radius: int = 0
     ) -> None: ...
 
     # ---- decoration -----------------------------------------------------------------------
@@ -157,7 +167,7 @@ class Canvas(ABC):
     @abstractmethod
     def rounded_rect(
         self,
-        rect: pygame.Rect,
+        rect: RectLike,
         fill: AnyColor,
         radius: int = 8,
         *,
@@ -168,7 +178,7 @@ class Canvas(ABC):
     @abstractmethod
     def drop_shadow(
         self,
-        rect: pygame.Rect,
+        rect: RectLike,
         radius: int = 8,
         *,
         blur: int = 12,
@@ -282,10 +292,11 @@ class SurfaceCanvas(Canvas):
     def hairline(self, a: Point, b: Point, color: AnyColor, width: int = 1) -> None:
         pygame.draw.line(self.surface, color, a, b, width)
 
-    def ellipse(self, rect: pygame.Rect, color: AnyColor) -> None:
-        pygame.draw.ellipse(self.surface, color, rect)
+    def ellipse(self, rect: RectLike, color: AnyColor) -> None:
+        pygame.draw.ellipse(self.surface, color, as_rect(rect))
 
-    def fill_rect(self, rect: pygame.Rect, color: AnyColor) -> None:
+    def fill_rect(self, rect: RectLike, color: AnyColor) -> None:
+        rect = as_rect(rect)
         if len(color) == 4 and color[3] < 255:
             layer = pygame.Surface(rect.size, pygame.SRCALPHA)
             layer.fill(color)
@@ -294,13 +305,13 @@ class SurfaceCanvas(Canvas):
             pygame.draw.rect(self.surface, color, rect)
 
     def rect_outline(
-        self, rect: pygame.Rect, color: AnyColor, width: int = 1, radius: int = 0
+        self, rect: RectLike, color: AnyColor, width: int = 1, radius: int = 0
     ) -> None:
-        pygame.draw.rect(self.surface, color, rect, width, border_radius=radius)
+        pygame.draw.rect(self.surface, color, as_rect(rect), width, border_radius=radius)
 
     def rounded_rect(
         self,
-        rect: pygame.Rect,
+        rect: RectLike,
         fill: AnyColor,
         radius: int = 8,
         *,
@@ -308,19 +319,21 @@ class SurfaceCanvas(Canvas):
         border_width: int = 1,
     ) -> None:
         prims.rounded_rect(
-            self.surface, rect, fill, radius, border=border, border_width=border_width
+            self.surface, as_rect(rect), fill, radius, border=border, border_width=border_width
         )
 
     def drop_shadow(
         self,
-        rect: pygame.Rect,
+        rect: RectLike,
         radius: int = 8,
         *,
         blur: int = 12,
         offset: tuple[int, int] = (0, 4),
         alpha: int = 110,
     ) -> None:
-        prims.drop_shadow(self.surface, rect, radius, blur=blur, offset=offset, alpha=alpha)
+        prims.drop_shadow(
+            self.surface, as_rect(rect), radius, blur=blur, offset=offset, alpha=alpha
+        )
 
     def vertical_gradient(
         self, rect: pygame.Rect, stops: tuple[tuple[float, theme.Color], ...]

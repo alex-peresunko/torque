@@ -223,14 +223,14 @@ def _make_cloud(rng: random.Random, scale: float) -> pygame.Surface:
     return image
 
 
-def _make_streak(rng: random.Random) -> pygame.Surface:
-    """A thin, faint cirrus streak high in the sky."""
-    w, h = rng.randint(220, 380), rng.randint(14, 22)
+def _make_streak(rng: random.Random, scale: float = 1.0) -> pygame.Surface:
+    """A thin, faint cirrus streak high in the sky, ``scale`` times its logical size."""
+    w, h = round(rng.randint(220, 380) * scale), round(rng.randint(14, 22) * scale)
     image = pygame.Surface((w, h), pygame.SRCALPHA)
     image.fill((*theme.CLOUD_STREAK, 0))  # so blurred edges fade to white, not black
     pygame.draw.ellipse(image, (*theme.CLOUD_STREAK, 255), (h, h * 0.3, w - 2 * h, h * 0.4))
     pygame.draw.ellipse(image, (*theme.CLOUD_STREAK, 255), (w * 0.3, h * 0.15, w * 0.35, h * 0.45))
-    image = pygame.transform.gaussian_blur(image, 3)
+    image = pygame.transform.gaussian_blur(image, max(1, round(3 * scale)))
     image.set_alpha(rng.randint(90, 140))
     return image
 
@@ -274,11 +274,15 @@ _LAYERS = (
 
 @dataclass
 class _Cloud:
-    image: pygame.Surface
+    seed: float
+    """Seeds the cloud's shape, so it can be rebuilt identically at another pixel density."""
+    size: float
     x: float  # px in a wrapped band
     y: float
     parallax: float
     speed: float  # px per second drift
+    streak: bool = False
+    image: pygame.Surface | None = None
 
 
 class Backdrop:
@@ -286,21 +290,23 @@ class Backdrop:
         self.size = size
         w, h = size
         rng = random.Random(seed)
-        self.sky = _paint_sky(size)
         self._band = w + 600
         self.streaks = [
             _Cloud(
-                _make_streak(rng),
+                rng.random(),
+                1.0,
                 rng.uniform(0, self._band),
                 rng.uniform(h * 0.04, h * 0.2),
                 _STREAK_PARALLAX,
                 _STREAK_DRIFT,
+                streak=True,
             )
             for _ in range(4)
         ]
         self.clouds = [
             _Cloud(
-                _make_cloud(rng, rng.uniform(0.5, 1.1)),
+                rng.random(),
+                rng.uniform(0.5, 1.1),
                 rng.uniform(0, self._band),
                 rng.uniform(h * 0.06, h * 0.34),
                 _CLOUD_PARALLAX,
@@ -308,7 +314,9 @@ class Backdrop:
             )
             for _ in range(6)
         ]
-        self.clouds.sort(key=lambda c: c.image.get_width())  # small (far-looking) ones behind
+        self.clouds.sort(key=lambda c: c.size)  # small (far-looking) ones behind
+        self.sky = pygame.Surface((1, 1))
+        self._art_scale = 0.0
         self._mountain_phase = (rng.uniform(0, math.tau), rng.uniform(0, math.tau))
         self._phases = [[rng.uniform(0, math.tau) for _ in range(3)] for _ in _LAYERS]
         self.time = 0.0
@@ -325,19 +333,40 @@ class Backdrop:
     ) -> None:
         """Paint the whole background. ``previous`` is the scenery being faded out, if any:
         trees switch to the new flora one by one rather than all at once."""
-        canvas.image(self.sky, (0, 0))
+        k = canvas.scale
+        self._paint_art(k)
+        canvas.image(self.sky, (0, 0), size=self.size)
         cam_px = camera.cx * camera.ppm
         rise = camera.cy * camera.ppm
         for streak in self.streaks:
             x = (streak.x - cam_px * streak.parallax + self.time * streak.speed) % self._band
-            canvas.image(streak.image, (round(x - 300), round(streak.y + rise * 0.01)))
+            self._draw_cloud(canvas, streak, (x - 300, streak.y + rise * 0.01))
         self._draw_mountains(canvas, cam_px, rise, scenery)
         for cloud in self.clouds:
             x = (cloud.x - cam_px * cloud.parallax + self.time * cloud.speed) % self._band - 300
-            canvas.image(cloud.image, (round(x), round(cloud.y + rise * cloud.parallax * 0.5)))
+            self._draw_cloud(canvas, cloud, (x, cloud.y + rise * cloud.parallax * 0.5))
         previous = previous or scenery
         for layer, phases in zip(_LAYERS, self._phases, strict=True):
             self._draw_hills(canvas, camera, layer, phases, scenery=scenery, previous=previous)
+
+    def _paint_art(self, scale: float) -> None:
+        """(Re)build the sky and clouds at ``scale`` device pixels per logical pixel."""
+        if scale == self._art_scale:
+            return
+        self._art_scale = scale
+        self.sky = _paint_sky(self.size, scale)
+        for cloud in (*self.streaks, *self.clouds):
+            shape = random.Random(cloud.seed)
+            cloud.image = (
+                _make_streak(shape, scale)
+                if cloud.streak
+                else _make_cloud(shape, cloud.size * scale)
+            )
+
+    def _draw_cloud(self, canvas: Canvas, cloud: _Cloud, pos: tuple[float, float]) -> None:
+        assert cloud.image is not None, "painted by _paint_art"
+        w, h = cloud.image.get_size()
+        canvas.image(cloud.image, pos, size=(w / self._art_scale, h / self._art_scale))
 
     # ---- mountains ---------------------------------------------------------------------
 
@@ -402,9 +431,9 @@ class Backdrop:
             canvas.polygon(pts, shadow)
 
         band = round(amp * 0.8)
-        canvas.image(haze_band(w, band, 170), (0, round(base - band * 0.5)))
+        canvas.image(haze_band(w, band, 170), (0, base - band * 0.5))
         fill = theme.lerp_color(scenery.mountain, theme.HAZE, 170 / 255)
-        canvas.fill_rect(pygame.Rect(0, round(base + band * 0.5) - 1, w, max(0, h - base)), fill)
+        canvas.fill_rect(pygame.FRect(0, base + band * 0.5 - 1, w, max(0, h - base)), fill)
 
     def _mountain_tips(self, offset: float, width: int) -> list[float]:
         """Layer-space positions of the sharp tips of both ridge octaves near the view."""
@@ -473,11 +502,11 @@ class Backdrop:
             )
         band = round(layer.amplitude_px * 2.2)
         alpha = (150, 110, 60)[layer.depth]
-        canvas.image(haze_band(w, band, alpha), (0, round(base + layer.amplitude_px * 0.2)))
-        fill_top = round(base + layer.amplitude_px * 0.2 + band)
+        canvas.image(haze_band(w, band, alpha), (0, base + layer.amplitude_px * 0.2))
+        fill_top = base + layer.amplitude_px * 0.2 + band
         if fill_top < h:
             canvas.fill_rect(
-                pygame.Rect(0, fill_top - 1, w, h - fill_top + 1),
+                pygame.FRect(0, fill_top - 1, w, h - fill_top + 1),
                 theme.lerp_color(color, theme.HAZE, alpha / 255),
             )
 
@@ -557,13 +586,17 @@ class Backdrop:
             height = round(layer.tree_px * size / 3) * 3
             if height < 6:
                 continue
-            sprite = tree_sprite(flora, height, foliage, trunk)
-            canvas.image(sprite, (round(sx), round(ground + 3)), anchor="midbottom")
+            k = canvas.scale
+            sprite = tree_sprite(flora, round(height * k), foliage, trunk)
+            w, h = sprite.get_size()
+            canvas.image(sprite, (sx, ground + 3), anchor="midbottom", size=(w / k, h / k))
 
 
-def _paint_sky(size: tuple[int, int]) -> pygame.Surface:
-    """Gradient sky with the sun, its glow and faint rays baked in."""
-    w, h = size
+def _paint_sky(size: tuple[int, int], scale: float = 1.0) -> pygame.Surface:
+    """Gradient sky with the sun, its glow and faint rays baked in, at ``scale`` px per
+    logical px."""
+    w, h = round(size[0] * scale), round(size[1] * scale)
+    size = (w, h)
     sky = prims.vertical_gradient(size, theme.SKY_STOPS).copy()
     sun = (round(w * _SUN_AT[0]), round(h * _SUN_AT[1]))
     rays = pygame.Surface(size, pygame.SRCALPHA)
@@ -581,10 +614,9 @@ def _paint_sky(size: tuple[int, int]) -> pygame.Surface:
             (*theme.SUN, 10),
         )
     sky.blit(rays, (0, 0))
-    big_glow = prims.radial_glow(380, theme.SUN, 70)
-    sky.blit(big_glow, (sun[0] - 380, sun[1] - 380))
-    glow = prims.radial_glow(150, theme.SUN, 150)
-    sky.blit(glow, (sun[0] - 150, sun[1] - 150))
-    prims.circle(sky, sun, 38, theme.lerp_color(theme.SUN, (255, 255, 255), 0.2))
-    prims.circle(sky, sun, 32, (255, 252, 236))
+    for radius, alpha in ((round(380 * scale), 70), (round(150 * scale), 150)):
+        glow = prims.radial_glow(radius, theme.SUN, alpha)
+        sky.blit(glow, (sun[0] - radius, sun[1] - radius))
+    prims.circle(sky, sun, 38 * scale, theme.lerp_color(theme.SUN, (255, 255, 255), 0.2))
+    prims.circle(sky, sun, 32 * scale, (255, 252, 236))
     return sky
