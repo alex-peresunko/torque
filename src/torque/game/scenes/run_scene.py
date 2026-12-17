@@ -198,7 +198,7 @@ class RunScene(Scene):
     def draw(self, canvas: Canvas) -> None:
         fonts = self.ctx.fonts
         result = self.session.result
-        if result is not None and self._results_bg is not None:
+        if result is not None and self._results_bg is not None and self._results_bg.owner is canvas:
             canvas.draw_frozen(self._results_bg)
         else:
             self._draw_world(canvas)

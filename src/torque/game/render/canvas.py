@@ -52,7 +52,11 @@ def anchored(size: tuple[float, float], pos: Point, anchor: Anchor) -> Point:
 
 
 class Frozen:
-    """A blurred, darkened still of a frame, from :meth:`Canvas.freeze`."""
+    """A blurred, darkened still of a frame, from :meth:`Canvas.freeze`. Only the canvas
+    that made it can draw it."""
+
+    def __init__(self, owner: Canvas) -> None:
+        self.owner = owner
 
 
 class Canvas(ABC):
@@ -234,7 +238,8 @@ class Canvas(ABC):
 
 
 class _FrozenSurface(Frozen):
-    def __init__(self, image: pygame.Surface) -> None:
+    def __init__(self, owner: Canvas, image: pygame.Surface) -> None:
+        super().__init__(owner)
         self.image = image
 
 
@@ -380,7 +385,7 @@ class SurfaceCanvas(Canvas):
         layer = pygame.Surface(image.get_size(), pygame.SRCALPHA)
         layer.fill(shade)
         image.blit(layer, (0, 0))
-        return _FrozenSurface(image)
+        return _FrozenSurface(self, image)
 
     def draw_frozen(self, frozen: Frozen) -> None:
         assert isinstance(frozen, _FrozenSurface), "frozen by another canvas"

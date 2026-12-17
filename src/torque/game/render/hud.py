@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import pygame
 
-from torque.game.render.canvas import Canvas, Frozen, SurfaceCanvas
+from torque.game.render.canvas import Canvas, Frozen
 from torque.game.render.draw import ground_palette
 from torque.game.ui import theme
 from torque.game.ui.widgets import (
@@ -17,6 +17,7 @@ from torque.game.ui.widgets import (
     draw_panel,
     draw_pill,
     draw_text,
+    key_hints_width,
 )
 from torque.physics.session import EndReason, RunResult, RunSession, ThrottleMode
 from torque.physics.terrain import Zone
@@ -295,9 +296,7 @@ def _draw_hint_bar(canvas: Canvas, fonts: theme.Fonts, session: RunSession) -> N
     hints = run_hints(thrusters=bool(vehicle.thrusters), actuators=vehicle.has_actuators)
     height = 34
     y = canvas.get_height() - _MARGIN - height
-    # dry run on a 1 px canvas to measure the row
-    scratch = SurfaceCanvas(pygame.Surface((1, 1), pygame.SRCALPHA))
-    end = draw_key_hints(scratch, fonts, hints, (0, 0))
+    end = key_hints_width(fonts, hints)
     rect = pygame.Rect(_MARGIN, y, end + 8, height)
     draw_panel(canvas, rect, 190, radius=height // 2, shadow=False)
     draw_key_hints(canvas, fonts, hints, (rect.x + 14, rect.y + 7))

@@ -377,13 +377,40 @@ _SEMIBOLD = "Inter-SemiBold.ttf"
 _DISPLAY = "InterDisplay-Bold.ttf"
 
 
+_FONT_SPECS: dict[int, tuple[str, int, pygame.font.Font]] = {}
+"""Every loaded font by id, with how it was made, so it can be re-made at another scale.
+The font is kept here too, so its id is never reused."""
+
+
 def _font(file: str, size: int) -> pygame.font.Font:
     """Load a bundled font, falling back to pygame's default if it is missing."""
     try:
         data = (resources.files("torque") / "assets" / "fonts" / file).read_bytes()
     except OSError:
-        return pygame.font.Font(None, round(size * 1.4))
-    return pygame.font.Font(io.BytesIO(data), size)
+        font = pygame.font.Font(None, round(size * 1.4))
+    else:
+        font = pygame.font.Font(io.BytesIO(data), size)
+    _FONT_SPECS[id(font)] = (file, size, font)
+    return font
+
+
+_SCALED: dict[tuple[int, int], pygame.font.Font] = {}
+
+
+def scaled_font(font: pygame.font.Font, scale: float) -> pygame.font.Font:
+    """``font`` at ``scale`` times its size, for crisp text on high-DPI screens.
+
+    Cached per original font object: fonts die with ``pygame.font.quit()``, and a new
+    session's fonts are new objects, so a stale scaled font is never handed out."""
+    spec = _FONT_SPECS.get(id(font))
+    if spec is None or scale == 1.0:
+        return font
+    file, size, _ = spec
+    key = (id(font), max(1, round(size * scale)))
+    scaled = _SCALED.get(key)
+    if scaled is None:
+        scaled = _SCALED[key] = _font(file, key[1])
+    return scaled
 
 
 @dataclass(frozen=True)

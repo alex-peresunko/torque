@@ -1,0 +1,672 @@
+"""The GPU canvas (ADR 0008).
+
+Every call becomes triangles in one vertex buffer, drawn by one shader. Circles, lines,
+ellipses, rounded rects, glows and the vignette are single quads whose edge the fragment
+shader computes exactly (signed distance), antialiased to one device pixel. Polygons are
+triangulated and smoothed by 4x multisampling. Images and text sample the atlas. The batch is
+flushed only when the bound texture, the clip or the render target changes, so a frame is a
+handful of draw calls.
+
+Coordinates are logical pixels; the framebuffer has ``scale`` device pixels per logical
+pixel, so drawing is crisp on high-DPI screens and positions are never snapped to pixels.
+"""
+
+from __future__ import annotations
+
+import itertools
+import math
+from array import array
+from collections.abc import Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass, field
+
+import moderngl
+import numpy as np
+import pygame
+
+from torque.game.render import prims
+from torque.game.render.canvas import Anchor, AnyColor, Canvas, Frozen, Point, anchored
+from torque.game.render.gl.geometry import is_convex, triangle_indices
+from torque.game.render.gl.textures import Region, TextureStore
+from torque.game.ui import theme
+
+SAMPLES = 4
+_FLOATS = 14  # pos 2, uv 2, colour 4, local 2, shape 4
+_PLAIN, _DISC, _SEGMENT, _ELLIPSE, _RBOX, _RBORDER, _GLOW, _VIGNETTE = range(8)
+
+_VERTEX = """
+#version 330
+uniform vec4 u_view;  // left, top, width, height of the target, logical px
+in vec2 in_pos;
+in vec2 in_uv;
+in vec4 in_color;
+in vec2 in_local;
+in vec4 in_shape;
+out vec2 v_uv;
+out vec4 v_color;
+out vec2 v_local;
+flat out vec4 v_shape;
+void main() {
+    vec2 p = (in_pos - u_view.xy) / u_view.zw;
+    gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+    v_uv = in_uv;
+    v_color = in_color;
+    v_local = in_local;
+    v_shape = in_shape;
+}
+"""
+
+_FRAGMENT = """
+#version 330
+uniform sampler2D u_tex;
+in vec2 v_uv;
+in vec4 v_color;
+in vec2 v_local;
+flat in vec4 v_shape;
+out vec4 f_color;
+
+float cover(float d) {
+    return clamp(0.5 - d / max(fwidth(d), 1e-5), 0.0, 1.0);
+}
+
+float round_box(vec2 p, vec2 half_size, float r) {
+    vec2 q = abs(p) - half_size + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+void main() {
+    int mode = int(v_shape.x + 0.5);
+    float a = 1.0;
+    vec4 tex = vec4(1.0);
+    if (mode == 0) {
+        tex = texture(u_tex, v_uv);
+    } else if (mode == 1) {  // disc, or annulus when z > 0
+        float r = length(v_local);
+        a = cover(r - v_shape.y);
+        if (v_shape.z > 0.0) a *= 1.0 - cover(r - v_shape.z);
+    } else if (mode == 2) {  // segment: x along [0, y], half width z, round caps if w
+        float d;
+        if (v_shape.w > 0.5) {
+            float t = clamp(v_local.x, 0.0, v_shape.y);
+            d = length(vec2(v_local.x - t, v_local.y)) - v_shape.z;
+        } else {
+            vec2 q = vec2(abs(v_local.x - v_shape.y * 0.5) - v_shape.y * 0.5,
+                          abs(v_local.y) - v_shape.z);
+            d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+        }
+        a = cover(d);
+    } else if (mode == 3) {  // ellipse, local scaled to the unit circle, y = smaller radius
+        a = cover((length(v_local) - 1.0) * v_shape.y);
+    } else if (mode == 4) {  // rounded box: half size yz, corner radius w
+        a = cover(round_box(v_local, v_shape.yz, v_shape.w));
+    } else if (mode == 5) {  // rounded box border, width uv.x
+        float d = round_box(v_local, v_shape.yz, v_shape.w);
+        a = cover(d) * (1.0 - cover(d + v_uv.x));
+    } else if (mode == 6) {  // radial glow of radius y
+        float t = clamp(length(v_local) / v_shape.y, 0.0, 1.0);
+        a = (1.0 - t) * (1.0 - t);
+    } else if (mode == 7) {  // vignette, local in [-1, 1]
+        float d = length(v_local) / sqrt(2.0);
+        a = pow(max(0.0, (d - 0.45) / 0.55), 1.6);
+    }
+    f_color = tex * vec4(v_color.rgb * v_color.a, v_color.a) * a;
+}
+"""
+
+_BLUR_VERTEX = """
+#version 330
+in vec2 in_pos;
+out vec2 v_uv;
+void main() {
+    v_uv = in_pos * 0.5 + 0.5;
+    gl_Position = vec4(in_pos, 0.0, 1.0);
+}
+"""
+
+_BLUR_FRAGMENT = """
+#version 330
+uniform sampler2D u_tex;
+uniform vec2 u_step;
+in vec2 v_uv;
+out vec4 f_color;
+void main() {
+    // 9-tap gaussian along u_step
+    float w[5] = float[](0.227, 0.195, 0.122, 0.054, 0.016);
+    vec4 c = texture(u_tex, v_uv) * w[0];
+    for (int i = 1; i < 5; i++) {
+        c += texture(u_tex, v_uv + u_step * float(i)) * w[i];
+        c += texture(u_tex, v_uv - u_step * float(i)) * w[i];
+    }
+    f_color = c;
+}
+"""
+
+
+def _rgba(color: AnyColor) -> tuple[float, float, float, float]:
+    a = color[3] if len(color) == 4 else 255
+    return (color[0] / 255, color[1] / 255, color[2] / 255, a / 255)
+
+
+@dataclass
+class _Target:
+    """A render target: a multisampled framebuffer with a texture it resolves into."""
+
+    size: tuple[int, int]  # logical px
+    msaa: moderngl.Framebuffer
+    resolved: moderngl.Framebuffer
+    texture: moderngl.Texture
+    clip: pygame.Rect | None = None
+    _released: bool = field(default=False, repr=False)
+
+    def release(self) -> None:
+        if not self._released:
+            for obj in (self.msaa, self.resolved, self.texture):
+                obj.release()
+            self._released = True
+
+
+class _FrozenTexture(Frozen):
+    def __init__(self, owner: Canvas, texture: moderngl.Texture, shade: theme.RGBA) -> None:
+        super().__init__(owner)
+        self.texture = texture
+        self.shade = shade
+
+
+class GLCanvas(Canvas):
+    """Draws with OpenGL into an offscreen multisampled frame; :meth:`present` shows it."""
+
+    def __init__(self, ctx: moderngl.Context, size: tuple[int, int], scale: float) -> None:
+        self.ctx = ctx
+        self.program = ctx.program(vertex_shader=_VERTEX, fragment_shader=_FRAGMENT)
+        self.blur_program = ctx.program(vertex_shader=_BLUR_VERTEX, fragment_shader=_BLUR_FRAGMENT)
+        self.vbo = ctx.buffer(reserve=1 << 20, dynamic=True)
+        self.vao = ctx.vertex_array(
+            self.program,
+            [(self.vbo, "2f 2f 4f 2f 4f", "in_pos", "in_uv", "in_color", "in_local", "in_shape")],
+        )
+        quad = array("f", [-1, -1, 1, -1, -1, 1, 1, 1])
+        self.blur_vao = ctx.vertex_array(
+            self.blur_program, [(ctx.buffer(quad.tobytes()), "2f", "in_pos")]
+        )
+        self.store = TextureStore(ctx, before_reset=self._flush)
+        self._data = array("f")
+        self._texture: moderngl.Texture = self.store.atlas.texture
+        self._stack: list[_Target] = []
+        self._pool: dict[tuple[int, int], list[_Target]] = {}
+        self._size = size
+        self._scale = scale
+        self.main = self._new_target(size)
+
+    # ---- frame ---------------------------------------------------------------------------
+
+    def resize(self, size: tuple[int, int], scale: float) -> None:
+        if (size, scale) == (self._size, self._scale):
+            return
+        self.main.release()
+        for targets in self._pool.values():
+            for t in targets:
+                t.release()
+        self._pool.clear()
+        self._size, self._scale = size, scale
+        self.main = self._new_target(size)
+
+    def begin_frame(self) -> None:
+        self.store.release_unused()
+        self._stack = [self.main]
+        self._bind(self.main)
+        self.ctx.enable_only(moderngl.BLEND)
+        self.ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
+        self.main.msaa.clear(0.0, 0.0, 0.0, 1.0)
+
+    def present(self, screen: moderngl.Framebuffer) -> None:
+        """Resolve the frame onto ``screen`` (the window's framebuffer)."""
+        self._flush()
+        self.ctx.copy_framebuffer(screen, self.main.msaa)
+
+    def read_pixels(self) -> pygame.Surface:
+        """The frame so far at device resolution (for tests and screenshots)."""
+        self._flush()
+        self.ctx.copy_framebuffer(self.main.resolved, self.main.msaa)
+        w, h = self.main.texture.size
+        data = self.main.resolved.read(components=4)
+        return pygame.transform.flip(pygame.image.frombytes(data, (w, h), "RGBA"), False, True)
+
+    # ---- geometry ------------------------------------------------------------------------
+
+    @property
+    def scale(self) -> float:
+        return self._scale
+
+    def get_size(self) -> tuple[int, int]:
+        return self._stack[-1].size if self._stack else self._size
+
+    # ---- shapes --------------------------------------------------------------------------
+
+    def circle(
+        self,
+        center: Point,
+        radius: float,
+        color: AnyColor,
+        *,
+        outline: AnyColor | None = None,
+        outline_width: int = 1,
+    ) -> None:
+        r = max(1.0, radius)
+        if outline is not None and outline_width > 1:
+            self._disc(center, r, outline)
+            self._disc(center, max(1.0, r - outline_width), color)
+            return
+        self._disc(center, r, color)
+        if outline is not None:
+            self._disc(center, r, outline, inner=r - 1.0)
+
+    def ring(self, center: Point, radius: float, color: AnyColor) -> None:
+        r = max(1.0, radius)
+        self._disc(center, r + 0.5, color, inner=r - 0.5)
+
+    def polygon(self, points: Sequence[Point], color: AnyColor) -> None:
+        n = len(points)
+        if n < 3:
+            return
+        self._use_texture(self.store.atlas.texture)
+        u, v = self.store.white
+        tail = (u, v, *_rgba(color), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        if n <= 6 and is_convex(points):
+            # small convex shapes: a fan, appended in one go
+            first = (*points[0], *tail)
+            fan: list[float] = []
+            for i in range(1, n - 1):
+                fan += (*first, *points[i], *tail, *points[i + 1], *tail)
+            self._data.extend(fan)
+            return
+        corners = np.asarray(points, dtype=np.float64)
+        indices = triangle_indices(corners)
+        if len(indices) == 0:
+            return
+        block = np.empty((len(indices), _FLOATS), dtype=np.float32)
+        block[:, 0:2] = corners[indices]
+        block[:, 2:] = tail
+        self._data.frombytes(block.tobytes())
+
+    def line(
+        self, a: Point, b: Point, width: float, color: AnyColor, *, round_caps: bool = True
+    ) -> None:
+        self._segment(a, b, max(1.0, width), color, round_caps=round_caps and width > 1.5)
+
+    def polyline(self, points: Sequence[Point], width: float, color: AnyColor) -> None:
+        """Every segment as its own capsule, built for the whole line at once."""
+        if len(points) < 2:
+            return
+        p = np.asarray(points, dtype=np.float64)
+        a, d = p[:-1], p[1:] - p[:-1]
+        length = np.hypot(d[:, 0], d[:, 1])
+        u = d / np.where(length > 1e-6, length, 1.0)[:, None]
+        u[length <= 1e-6] = (1.0, 0.0)
+        n = np.stack((-u[:, 1], u[:, 0]), axis=1)
+        width = max(1.0, width)
+        caps = width > 1.5
+        half = width / 2
+        along = half + 1.0 if caps else 1.0
+        across = half + 1.0
+        s0, s1 = np.full_like(length, -along), length + along
+        # corners (along, across) of each segment, as two triangles 0-1-2 and 0-2-3
+        local_s = np.stack((s0, s1, s1, s0, s1, s0), axis=1)
+        local_t = np.tile([-across, -across, across, -across, across, across], (len(a), 1))
+        pos = a[:, None, :] + u[:, None, :] * local_s[..., None]
+        pos += n[:, None, :] * local_t[..., None]
+        block = np.zeros((len(a), 6, _FLOATS), dtype=np.float32)
+        block[..., 0:2] = pos
+        block[..., 4:8] = _rgba(color)
+        block[..., 8] = local_s
+        block[..., 9] = local_t
+        block[..., 10] = _SEGMENT
+        block[..., 11] = length[:, None]
+        block[..., 12] = half
+        block[..., 13] = 1.0 if caps else 0.0
+        self._data.frombytes(block.tobytes())
+
+    def hairline(self, a: Point, b: Point, color: AnyColor, width: int = 1) -> None:
+        # pygame lines cover whole pixels: centre on the pixels and include the end one
+        ax, ay, bx, by = a[0] + 0.5, a[1] + 0.5, b[0] + 0.5, b[1] + 0.5
+        length = math.hypot(bx - ax, by - ay)
+        if length > 0:
+            ux, uy = (bx - ax) / length * 0.5, (by - ay) / length * 0.5
+            ax, ay, bx, by = ax - ux, ay - uy, bx + ux, by + uy
+        self._segment((ax, ay), (bx, by), float(width), color, round_caps=False)
+
+    def ellipse(self, rect: pygame.Rect, color: AnyColor) -> None:
+        rx, ry = rect.width / 2, rect.height / 2
+        if rx <= 0 or ry <= 0:
+            return
+        cx, cy = rect.x + rx, rect.y + ry
+        mx, my = (rx + 1) / rx, (ry + 1) / ry
+        self._sdf_quad(
+            (cx - rx - 1, cy - ry - 1, cx + rx + 1, cy + ry + 1),
+            (-mx, -my, mx, my),
+            color,
+            (_ELLIPSE, min(rx, ry), 0.0, 0.0),
+        )
+
+    def fill_rect(self, rect: pygame.Rect, color: AnyColor) -> None:
+        x0, y0, x1, y1 = rect.left, rect.top, rect.right, rect.bottom
+        self.polygon([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], color)
+
+    def rect_outline(
+        self, rect: pygame.Rect, color: AnyColor, width: int = 1, radius: int = 0
+    ) -> None:
+        self._round_box(rect, color, radius, border=width)
+
+    # ---- decoration -----------------------------------------------------------------------
+
+    def rounded_rect(
+        self,
+        rect: pygame.Rect,
+        fill: AnyColor,
+        radius: int = 8,
+        *,
+        border: AnyColor | None = None,
+        border_width: int = 1,
+    ) -> None:
+        if border is None:
+            self._round_box(rect, fill, radius)
+            return
+        inner = rect.inflate(-2 * border_width, -2 * border_width)
+        self._round_box(inner, fill, max(0, radius - border_width))
+        self._round_box(rect, border, radius, border=border_width)
+
+    def drop_shadow(
+        self,
+        rect: pygame.Rect,
+        radius: int = 8,
+        *,
+        blur: int = 12,
+        offset: tuple[int, int] = (0, 4),
+        alpha: int = 110,
+    ) -> None:
+        image = prims.shadow_surface(rect.size, radius, blur, alpha)
+        self.image(image, (rect.x - blur + offset[0], rect.y - blur + offset[1]))
+
+    def vertical_gradient(
+        self, rect: pygame.Rect, stops: tuple[tuple[float, theme.Color], ...]
+    ) -> None:
+        self._use_texture(self.store.atlas.texture)
+        u, v = self.store.white
+        x0, x1 = float(rect.left), float(rect.right)
+        data = self._data
+        for (p0, c0), (p1, c1) in itertools.pairwise(stops):
+            y0, y1 = rect.top + rect.height * p0, rect.top + rect.height * p1
+            top = (*_rgba(c0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            bottom = (*_rgba(c1), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            data.extend((x0, y0, u, v, *top, x1, y0, u, v, *top, x1, y1, u, v, *bottom))
+            data.extend((x0, y0, u, v, *top, x1, y1, u, v, *bottom, x0, y1, u, v, *bottom))
+
+    def glow(self, center: Point, radius: int, color: theme.Color, alpha: int) -> None:
+        cx, cy = center
+        r = float(radius)
+        self._sdf_quad(
+            (cx - r, cy - r, cx + r, cy + r), (-r, -r, r, r), (*color, alpha), (_GLOW, r, 0, 0)
+        )
+
+    def vignette(self, strength: int = 70) -> None:
+        w, h = self.get_size()
+        self._sdf_quad(
+            (0.0, 0.0, float(w), float(h)),
+            (-1.0, -1.0, 1.0, 1.0),
+            (8, 12, 24, strength),
+            (_VIGNETTE, 0.0, 0.0, 0.0),
+        )
+
+    # ---- images and text -----------------------------------------------------------------
+
+    def image(
+        self,
+        image: pygame.Surface,
+        pos: Point,
+        *,
+        anchor: Anchor = "topleft",
+        size: tuple[float, float] | None = None,
+        alpha: int | None = None,
+    ) -> None:
+        if alpha is None:
+            own = image.get_alpha()
+            alpha = 255 if own is None else own
+        dest = size if size is not None else image.get_size()
+        x, y = anchored(dest, pos, anchor)
+        self._textured(
+            self.store.image(image), (x, y, x + dest[0], y + dest[1]), (255, 255, 255, alpha)
+        )
+
+    def text(
+        self,
+        font: pygame.font.Font,
+        text: str,
+        pos: Point,
+        color: theme.Color,
+        *,
+        anchor: Anchor = "topleft",
+    ) -> pygame.Rect:
+        rect = pygame.Rect((0, 0), font.size(text))
+        setattr(rect, anchor, (round(pos[0]), round(pos[1])))
+        if text and rect.width > 1:
+            scaled = theme.scaled_font(font, self._scale)
+            k = self._scale
+            x, y = rect.x, rect.y
+            for char, edge in zip(text, self.store.layout(scaled, text), strict=True):
+                if char.isspace():
+                    continue
+                region, w, h = self.store.glyph(scaled, char)
+                left = x + edge / k
+                self._textured(region, (left, y, left + w / k, y + h / k), color)
+        return rect
+
+    # ---- state ---------------------------------------------------------------------------
+
+    def set_clip(self, rect: pygame.Rect | None) -> None:
+        self._flush()
+        target = self._stack[-1]
+        target.clip = rect.copy() if rect is not None else None
+        self._apply_clip(target)
+
+    @contextmanager
+    def _group(self, alpha: int, rect: pygame.Rect | None) -> Iterator[Canvas]:
+        self._flush()
+        area = rect if rect is not None else pygame.Rect((0, 0), self.get_size())
+        target = self._take_target(area.size)
+        self._stack.append(target)
+        self._bind(target)
+        target.msaa.clear(0.0, 0.0, 0.0, 0.0)
+        try:
+            yield self
+        finally:
+            self._flush()
+            self.ctx.copy_framebuffer(target.resolved, target.msaa)
+            self._stack.pop()
+            self._bind(self._stack[-1])
+            # framebuffer textures are bottom-up: flip v
+            region = Region(target.texture, 0.0, 1.0, 1.0, 0.0)
+            self._textured(
+                region, (area.left, area.top, area.right, area.bottom), (255, 255, 255, alpha)
+            )
+            self._flush()
+            self._pool.setdefault(target.size, []).append(target)
+
+    def group(self, alpha: int, rect: pygame.Rect | None = None) -> AbstractContextManager[Canvas]:
+        return self._group(alpha, rect)
+
+    def freeze(self, blur: int, shade: theme.RGBA) -> Frozen:
+        self._flush()
+        source = self._stack[-1]
+        self.ctx.copy_framebuffer(source.resolved, source.msaa)
+        source.texture.build_mipmaps()
+        source.texture.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+        w, h = source.size
+        small = (max(1, w // blur), max(1, h // blur))
+        passes = [self.ctx.texture(small, 4) for _ in range(2)]
+        fbos = [self.ctx.framebuffer(color_attachments=[t]) for t in passes]
+        for t in passes:
+            t.filter = (moderngl.LINEAR, moderngl.LINEAR)
+            t.repeat_x = t.repeat_y = False
+        self.ctx.disable(moderngl.BLEND)
+        source.texture.use(0)
+        fbos[1].use()
+        self.blur_program["u_step"] = (0.0, 0.0)  # plain downsample (mipmapped)
+        self.blur_vao.render(moderngl.TRIANGLE_STRIP)
+        for i, step in enumerate(((1.0 / small[0], 0.0), (0.0, 1.0 / small[1]))):
+            passes[(i + 1) % 2].use(0)
+            fbos[i % 2].use()
+            self.blur_program["u_step"] = step
+            self.blur_vao.render(moderngl.TRIANGLE_STRIP)
+        self.ctx.enable(moderngl.BLEND)
+        source.texture.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        fbos[0].release()
+        fbos[1].release()
+        passes[0].release()
+        self._bind(source)
+        return _FrozenTexture(self, passes[1], shade)
+
+    def draw_frozen(self, frozen: Frozen) -> None:
+        assert isinstance(frozen, _FrozenTexture), "frozen by another canvas"
+        w, h = self.get_size()
+        region = Region(frozen.texture, 0.0, 1.0, 1.0, 0.0)
+        self._textured(region, (0.0, 0.0, float(w), float(h)), (255, 255, 255, 255))
+        self.fill_rect(pygame.Rect(0, 0, w, h), frozen.shade)
+
+    # ---- internals -----------------------------------------------------------------------
+
+    def _new_target(self, size: tuple[int, int]) -> _Target:
+        device = (max(1, round(size[0] * self._scale)), max(1, round(size[1] * self._scale)))
+        msaa = self.ctx.framebuffer(
+            color_attachments=[self.ctx.renderbuffer(device, 4, samples=SAMPLES)]
+        )
+        texture = self.ctx.texture(device, 4)
+        texture.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        texture.repeat_x = texture.repeat_y = False
+        resolved = self.ctx.framebuffer(color_attachments=[texture])
+        return _Target(size, msaa, resolved, texture)
+
+    def _take_target(self, size: tuple[int, int]) -> _Target:
+        free = self._pool.get(size)
+        return free.pop() if free else self._new_target(size)
+
+    def _bind(self, target: _Target) -> None:
+        target.msaa.use()
+        w, h = target.size
+        self.program["u_view"] = (0.0, 0.0, float(w), float(h))
+        self._apply_clip(target)
+
+    def _apply_clip(self, target: _Target) -> None:
+        k = self._scale
+        w, h = target.size
+        clip = target.clip if target.clip is not None else pygame.Rect(0, 0, w, h)
+        target.msaa.scissor = (
+            round(clip.x * k),
+            round((h - clip.bottom) * k),
+            round(clip.width * k),
+            round(clip.height * k),
+        )
+
+    def _use_texture(self, texture: moderngl.Texture) -> None:
+        if texture is not self._texture:
+            self._flush()
+            self._texture = texture
+
+    def _flush(self) -> None:
+        data = self._data
+        if not data:
+            return
+        nbytes = len(data) * data.itemsize
+        # fresh storage every time: writing into a buffer the GPU may still be reading from
+        # would make the driver wait for it
+        self.vbo.orphan(max(nbytes, self.vbo.size))
+        self.vbo.write(data)
+        self._texture.use(0)
+        self.vao.render(moderngl.TRIANGLES, vertices=len(data) // _FLOATS)
+        del data[:]
+
+    def _textured(
+        self,
+        region: Region,
+        box: tuple[float, float, float, float],
+        color: AnyColor,
+    ) -> None:
+        self._use_texture(region.texture)
+        x0, y0, x1, y1 = box
+        u0, v0, u1, v1 = region.u0, region.v0, region.u1, region.v1
+        c = _rgba(color)
+        tail = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        self._data.extend((
+            x0, y0, u0, v0, *c, *tail, x1, y0, u1, v0, *c, *tail, x1, y1, u1, v1, *c, *tail,
+            x0, y0, u0, v0, *c, *tail, x1, y1, u1, v1, *c, *tail, x0, y1, u0, v1, *c, *tail,
+        ))  # fmt: skip
+
+    def _sdf_quad(
+        self,
+        box: tuple[float, float, float, float],
+        local: tuple[float, float, float, float],
+        color: AnyColor,
+        shape: tuple[float, float, float, float],
+        uv: tuple[float, float] = (0.0, 0.0),
+    ) -> None:
+        """An axis-aligned quad whose ``local`` coordinates run from corner to corner."""
+        x0, y0, x1, y1 = box
+        l0, m0, l1, m1 = local
+        c = _rgba(color)
+        u, v = uv
+        self._data.extend((
+            x0, y0, u, v, *c, l0, m0, *shape, x1, y0, u, v, *c, l1, m0, *shape,
+            x1, y1, u, v, *c, l1, m1, *shape, x0, y0, u, v, *c, l0, m0, *shape,
+            x1, y1, u, v, *c, l1, m1, *shape, x0, y1, u, v, *c, l0, m1, *shape,
+        ))  # fmt: skip
+
+    def _disc(self, center: Point, radius: float, color: AnyColor, *, inner: float = -1.0) -> None:
+        cx, cy = center
+        m = radius + 1.0
+        self._sdf_quad(
+            (cx - m, cy - m, cx + m, cy + m), (-m, -m, m, m), color, (_DISC, radius, inner, 0.0)
+        )
+
+    def _segment(
+        self, a: Point, b: Point, width: float, color: AnyColor, *, round_caps: bool
+    ) -> None:
+        ax, ay = a
+        dx, dy = b[0] - ax, b[1] - ay
+        length = math.hypot(dx, dy)
+        half = width / 2
+        if length < 1e-6:
+            if round_caps:
+                self._disc(a, half, color)
+            return
+        ux, uy = dx / length, dy / length
+        nx, ny = -uy, ux
+        along = half + 1.0 if round_caps else 1.0
+        across = half + 1.0
+        s0, s1 = -along, length + along
+        corners = (
+            (ax + ux * s0 - nx * across, ay + uy * s0 - ny * across, s0, -across),
+            (ax + ux * s1 - nx * across, ay + uy * s1 - ny * across, s1, -across),
+            (ax + ux * s1 + nx * across, ay + uy * s1 + ny * across, s1, across),
+            (ax + ux * s0 + nx * across, ay + uy * s0 + ny * across, s0, across),
+        )
+        c = _rgba(color)
+        shape = (float(_SEGMENT), length, half, 1.0 if round_caps else 0.0)
+        data = self._data
+        for i in (0, 1, 2, 0, 2, 3):
+            x, y, lx, ly = corners[i]
+            data.extend((x, y, 0.0, 0.0, *c, lx, ly, *shape))
+
+    def _round_box(
+        self, rect: pygame.Rect, color: AnyColor, radius: float, *, border: float = 0.0
+    ) -> None:
+        if rect.width <= 0 or rect.height <= 0:
+            return
+        hw, hh = rect.width / 2, rect.height / 2
+        cx, cy = rect.x + hw, rect.y + hh
+        r = max(0.0, min(float(radius), hw, hh))
+        mode = _RBORDER if border > 0 else _RBOX
+        self._sdf_quad(
+            (cx - hw - 1, cy - hh - 1, cx + hw + 1, cy + hh + 1),
+            (-hw - 1, -hh - 1, hw + 1, hh + 1),
+            color,
+            (float(mode), hw, hh, r),
+            uv=(border, 0.0),
+        )

@@ -120,6 +120,16 @@ def draw_key_hints(
     return round(x)
 
 
+def key_hints_width(fonts: theme.Fonts, hints: list[tuple[str, str]]) -> int:
+    """Width of the row :func:`draw_key_hints` would draw, without drawing it."""
+    x = 0
+    for keys, action in hints:
+        for k in keys.split("|"):
+            x += keycap_width(fonts.label, k) + 4
+        x += 2 + fonts.small.size(action)[0] + 18
+    return x
+
+
 def draw_pill(
     canvas: Canvas,
     font: pygame.font.Font,

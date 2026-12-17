@@ -493,13 +493,33 @@ class Backdrop:
         lit = theme.shade(color, 1.12)
         dark = theme.shade(color, 0.9)
         thick = (5.0, 7.0, 9.0)[depth] * (1 + mesa)
+        # one polygon per run of slopes facing the same way, deeper where they are steeper
+        run: list[tuple[float, float, float]] = []
+        tone: theme.Color | None = None
         for a, b in itertools.pairwise(ridge):
             slope = (b[1] - a[1]) / max(1.0, b[0] - a[0])
-            if abs(slope) < 0.08:
-                continue
-            tone = lit if slope > 0 else dark
-            t = min(1.0, abs(slope) * 2.5) * thick
-            canvas.polygon([a, b, (b[0], b[1] + t), (a[0], a[1] + t)], tone)
+            here = None if abs(slope) < 0.08 else lit if slope > 0 else dark
+            if here is not tone and run:
+                Backdrop._light_band(canvas, run, tone)
+                run = []
+            tone = here
+            if here is not None:
+                t = min(1.0, abs(slope) * 2.5) * thick
+                if not run:
+                    run.append((a[0], a[1], t))
+                run.append((b[0], b[1], t))
+        if run:
+            Backdrop._light_band(canvas, run, tone)
+
+    @staticmethod
+    def _light_band(
+        canvas: Canvas, run: list[tuple[float, float, float]], tone: theme.Color | None
+    ) -> None:
+        if tone is None or len(run) < 2:
+            return
+        top = [(x, y) for x, y, _ in run]
+        bottom = [(x, y + t) for x, y, t in reversed(run)]
+        canvas.polygon([*top, *bottom], tone)
 
     def _draw_trees(
         self,
