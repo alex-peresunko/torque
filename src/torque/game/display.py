@@ -71,6 +71,11 @@ class Display(ABC):
         elapsed, self._last = now - self._last, now
         return elapsed
 
+    def restart_timing(self) -> None:
+        """Forget the time spent so far this frame: the next tick counts from now."""
+        self.clock.tick()
+        self._last = time.perf_counter()
+
     @property
     @abstractmethod
     def canvas(self) -> Canvas: ...

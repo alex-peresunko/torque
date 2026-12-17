@@ -16,7 +16,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import moderngl
-import numpy as np
 import pygame
 
 ATLAS_SIZE = 2048
@@ -41,10 +40,15 @@ class Region:
 
 def premultiplied(surface: pygame.Surface) -> bytes:
     """RGBA bytes of ``surface``, top row first, with colour multiplied by alpha."""
-    rgba = np.frombuffer(pygame.image.tobytes(surface, "RGBA"), dtype=np.uint8)
-    pixels = rgba.reshape(-1, 4).astype(np.uint16)
-    pixels[:, :3] = (pixels[:, :3] * pixels[:, 3:4] + 127) // 255
-    return pixels.astype(np.uint8).tobytes()
+    if not surface.get_flags() & pygame.SRCALPHA:
+        surface = _with_alpha(surface)
+    return pygame.image.tobytes(surface.premul_alpha(), "RGBA")
+
+
+def _with_alpha(surface: pygame.Surface) -> pygame.Surface:
+    copy = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+    copy.blit(surface, (0, 0))
+    return copy
 
 
 class Atlas:

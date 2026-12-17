@@ -100,6 +100,7 @@ class App:
         try:
             while self.running:
                 dt = min(_MAX_FRAME_DT, self.display.tick())
+                scene = self.scene
                 for event in pygame.event.get():
                     if event.type in (pygame.QUIT, pygame.WINDOWCLOSE):
                         self.quit()
@@ -111,6 +112,9 @@ class App:
                 self.display.begin_frame()
                 self.scene.draw(self.canvas)
                 self.display.present()
+                if self.scene is not scene:
+                    # a new scene's first frame builds its art: not time the game lived through
+                    self.display.restart_timing()
                 frames += 1
                 if max_frames is not None and frames >= max_frames:
                     self.running = False

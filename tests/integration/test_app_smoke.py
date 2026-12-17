@@ -1,5 +1,6 @@
 """Drive the real pygame app headless with synthetic events."""
 
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -242,3 +243,42 @@ def test_f_cycles_the_speed_and_it_lasts_across_runs(app: App) -> None:
     frame(app)
     app.open_run(build.editor.design, 3)
     assert app.ctx.prefs.speed == 2
+
+
+def test_building_a_new_scene_is_not_counted_as_game_time(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The slow first frame of a run (its art is built then) must not move the car."""
+    run_started: list[float] = []
+    real_open_run = app.open_run
+
+    def open_run_slowly(*args: object, **kwargs: object) -> None:
+        real_open_run(*args, **kwargs)  # type: ignore[arg-type]
+        run = app.scene
+        real_update = run.update
+
+        def update(dt: float) -> None:
+            run_started.append(dt)
+            real_update(dt)
+
+        monkeypatch.setattr(run, "update", update)
+        real_draw = run.draw
+
+        def draw(canvas: object) -> None:
+            if not run_started:
+                time.sleep(0.15)  # the art of the first frame
+            real_draw(canvas)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(run, "draw", draw)
+
+    build = app.build_scene
+    real_build_update = build.update
+
+    def build_update(dt: float) -> None:
+        real_build_update(dt)
+        open_run_slowly(build.editor.design, 4242)  # as pressing "run" does
+
+    monkeypatch.setattr(build, "update", build_update)
+    app.run(max_frames=4)
+    assert run_started
+    assert run_started[0] < 0.05
