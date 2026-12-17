@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import itertools
 from dataclasses import dataclass
+from enum import StrEnum
 from importlib import resources
 
 import pygame
@@ -34,6 +35,121 @@ HILL_FAR: Color = (156, 186, 208)
 HILL_MID: Color = (122, 164, 164)
 HILL_NEAR: Color = (94, 142, 118)
 
+HAZE: Color = (214, 226, 228)
+"""Aerial-perspective haze that far scenery fades into near the horizon."""
+CLOUD_LIGHT: Color = (255, 255, 255)
+CLOUD_STREAK: Color = (236, 242, 250)
+BIRD: Color = (52, 66, 92)
+
+
+class Flora(StrEnum):
+    """What grows on the background hills of a zone."""
+
+    PINES = "pines"
+    BROADLEAF = "broadleaf"
+    CACTI = "cacti"
+    BARE = "bare"
+
+
+@dataclass(frozen=True, slots=True)
+class Scenery:
+    """Colours and shapes of the parallax background for one zone kind."""
+
+    mountain: Color
+    mountain_shadow: Color
+    snow: Color
+    hill_far: Color
+    hill_mid: Color
+    hill_near: Color
+    foliage: Color
+    """Tree canopy on the nearest hills; farther trees are tinted toward their hill."""
+    trunk: Color
+    flora: Flora
+    mesa: float
+    """0 = rolling hills, 1 = flat-topped mesas."""
+    snowline: float
+    """Fraction of the mountains' height covered in snow (0 = none)."""
+
+
+MEADOW_SCENERY = Scenery(
+    mountain=(150, 172, 204),
+    mountain_shadow=(126, 148, 184),
+    snow=(244, 248, 252),
+    hill_far=(146, 182, 190),
+    hill_mid=(110, 160, 140),
+    hill_near=(84, 140, 100),
+    foliage=(70, 130, 82),
+    trunk=(92, 70, 58),
+    flora=Flora.BROADLEAF,
+    mesa=0.0,
+    snowline=0.42,
+)
+HILLS_SCENERY = Scenery(
+    mountain=(146, 166, 200),
+    mountain_shadow=(120, 140, 178),
+    snow=(244, 248, 252),
+    hill_far=(140, 176, 178),
+    hill_mid=(104, 150, 122),
+    hill_near=(80, 128, 88),
+    foliage=(56, 112, 76),
+    trunk=(86, 66, 54),
+    flora=Flora.PINES,
+    mesa=0.0,
+    snowline=0.62,
+)
+ROCKS_SCENERY = Scenery(
+    mountain=(138, 150, 178),
+    mountain_shadow=(112, 122, 154),
+    snow=(246, 248, 252),
+    hill_far=(156, 168, 182),
+    hill_mid=(126, 138, 146),
+    hill_near=(102, 112, 116),
+    foliage=(70, 104, 88),
+    trunk=(80, 66, 58),
+    flora=Flora.PINES,
+    mesa=0.15,
+    snowline=0.5,
+)
+BADLANDS_SCENERY = Scenery(
+    mountain=(196, 160, 160),
+    mountain_shadow=(170, 130, 136),
+    snow=(240, 214, 196),
+    hill_far=(218, 168, 140),
+    hill_mid=(200, 128, 96),
+    hill_near=(172, 98, 72),
+    foliage=(116, 150, 92),
+    trunk=(120, 84, 60),
+    flora=Flora.CACTI,
+    mesa=0.85,
+    snowline=0.0,
+)
+CANYON_SCENERY = Scenery(
+    mountain=(206, 178, 168),
+    mountain_shadow=(180, 148, 144),
+    snow=(244, 226, 206),
+    hill_far=(226, 194, 160),
+    hill_mid=(212, 160, 112),
+    hill_near=(186, 128, 86),
+    foliage=(124, 156, 96),
+    trunk=(126, 90, 64),
+    flora=Flora.CACTI,
+    mesa=1.0,
+    snowline=0.0,
+)
+JUMPS_SCENERY = Scenery(
+    mountain=(156, 170, 200),
+    mountain_shadow=(130, 144, 180),
+    snow=(244, 248, 252),
+    hill_far=(162, 190, 172),
+    hill_mid=(136, 168, 112),
+    hill_near=(110, 148, 80),
+    foliage=(92, 140, 70),
+    trunk=(100, 76, 58),
+    flora=Flora.BROADLEAF,
+    mesa=0.0,
+    snowline=0.36,
+)
+
 GRASS: Color = (112, 176, 74)
 GRASS_LIGHT: Color = (146, 202, 92)
 GRASS_DARK: Color = (72, 128, 54)
@@ -46,6 +162,9 @@ PEBBLE_DARK: Color = (96, 78, 62)
 GROUND_EDGE: Color = GRASS_DARK
 MARKER: Color = (40, 48, 62)
 FLAG: Color = (238, 90, 80)
+FLOWERS: tuple[Color, ...] = ((255, 255, 255), (255, 214, 72), (240, 120, 150), (170, 140, 240))
+SHRUB: Color = (150, 140, 84)
+SHRUB_DARK: Color = (110, 98, 60)
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,10 +178,15 @@ class GroundPalette:
     deep: Color
     pebble: Color
     tufts: bool = True
+    flowers: bool = False
+    shrubs: bool = False
+    """Dry desert scrub on the surface."""
+    stones: bool = False
+    """Loose stones on the surface."""
 
 
 MEADOW_GROUND = GroundPalette(
-    GRASS, GRASS_LIGHT, GRASS_DARK, TOPSOIL, GROUND_FILL, DEEP_SOIL, PEBBLE
+    GRASS, GRASS_LIGHT, GRASS_DARK, TOPSOIL, GROUND_FILL, DEEP_SOIL, PEBBLE, flowers=True
 )
 HILLS_GROUND = GroundPalette(
     (128, 172, 70),
@@ -92,6 +216,7 @@ BADLANDS_GROUND = GroundPalette(
     (104, 58, 44),
     (222, 168, 120),
     tufts=False,
+    shrubs=True,
 )
 CANYON_GROUND = GroundPalette(
     (230, 198, 140),
@@ -102,6 +227,8 @@ CANYON_GROUND = GroundPalette(
     (112, 74, 54),
     (236, 206, 160),
     tufts=False,
+    shrubs=True,
+    stones=True,
 )
 JUMPS_GROUND = GroundPalette(
     (168, 186, 82),
@@ -111,6 +238,7 @@ JUMPS_GROUND = GroundPalette(
     (124, 88, 58),
     (78, 56, 42),
     PEBBLE,
+    flowers=True,
 )
 
 # ---- build workspace --------------------------------------------------------------------

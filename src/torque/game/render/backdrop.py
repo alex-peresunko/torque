@@ -1,22 +1,36 @@
-"""Decorative background for the Run scene: sky, sun, drifting clouds and parallax hills.
+"""Decorative background for the Run scene: sky, sun, clouds, mountains and parallax hills.
 
-Purely cosmetic: none of this touches the physics. Hill shapes come from a small seeded
-sum of sines so they are cheap to evaluate for every screen column.
+Purely cosmetic: none of this touches the physics. Ridge shapes come from small seeded sums
+of sines so they are cheap to evaluate for every few screen columns. The look follows the
+zone under the camera (see :func:`scenery_at`): green rolling hills with trees in the
+meadows, flat-topped mesas and cacti in the canyons, cross-faded between zones.
+
+The light comes from the sun at the upper right, so slopes that face right are lit and
+slopes that face left fall into shadow, on every layer.
 """
 
 from __future__ import annotations
 
+import itertools
 import math
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 
 import pygame
 
 from torque.game.render import prims
 from torque.game.render.camera import Camera
 from torque.game.ui import theme
+from torque.physics.terrain import TerrainGenerator, ZoneKind
 
-_HILL_STEP_PX = 8
+_STEP_PX = 8
+_SUN_AT = (0.8, 0.2)
+"""Sun position as a fraction of the screen size."""
+_PEAK_PX = 520.0
+"""Distance between the main mountain peaks."""
+_MOUNTAIN_K = math.pi / _PEAK_PX
 
 
 def hash01(i: int, salt: int = 0) -> float:
@@ -26,49 +40,214 @@ def hash01(i: int, salt: int = 0) -> float:
     return (x ^ (x >> 16)) / 4_294_967_296
 
 
+# ---- scenery per zone ------------------------------------------------------------------------
+
+SCENERY: dict[ZoneKind, theme.Scenery] = {
+    ZoneKind.MEADOW: theme.MEADOW_SCENERY,
+    ZoneKind.HILLS: theme.HILLS_SCENERY,
+    ZoneKind.ROCKS: theme.ROCKS_SCENERY,
+    ZoneKind.BADLANDS: theme.BADLANDS_SCENERY,
+    ZoneKind.CANYON: theme.CANYON_SCENERY,
+    ZoneKind.JUMPS: theme.JUMPS_SCENERY,
+}
+_FADE_M = 24.0
+"""Width of the cross-fade between the scenery of two neighbouring zones."""
+_FADE_STEPS = 16
+
+
+@lru_cache(maxsize=512)
+def blend_scenery(a: ZoneKind, b: ZoneKind, step: int) -> theme.Scenery:
+    """Scenery ``step / _FADE_STEPS`` of the way from zone kind ``a`` to ``b``."""
+    sa, sb = SCENERY[a], SCENERY[b]
+    t = step / _FADE_STEPS
+    mix = theme.lerp_color
+    return theme.Scenery(
+        mountain=mix(sa.mountain, sb.mountain, t),
+        mountain_shadow=mix(sa.mountain_shadow, sb.mountain_shadow, t),
+        snow=mix(sa.snow, sb.snow, t),
+        hill_far=mix(sa.hill_far, sb.hill_far, t),
+        hill_mid=mix(sa.hill_mid, sb.hill_mid, t),
+        hill_near=mix(sa.hill_near, sb.hill_near, t),
+        foliage=mix(sa.foliage, sb.foliage, t),
+        trunk=mix(sa.trunk, sb.trunk, t),
+        flora=sa.flora if t < 0.5 else sb.flora,
+        mesa=sa.mesa + (sb.mesa - sa.mesa) * t,
+        snowline=sa.snowline + (sb.snowline - sa.snowline) * t,
+    )
+
+
+def scenery_at(generator: TerrainGenerator, x: float) -> tuple[theme.Scenery, theme.Scenery]:
+    """The scenery at ``x`` and the one it fades from, so trees can switch one by one.
+
+    Returns ``(blended, previous)``; away from zone edges both are the zone's own scenery.
+    """
+    zone = generator.zone_at(x)
+    half = _FADE_M / 2
+    if zone.index > 0 and x < zone.start + half:
+        prev = generator.plan.zone(zone.index - 1)
+        t = 0.5 + (x - zone.start) / _FADE_M
+        step = round(t * _FADE_STEPS)
+        return blend_scenery(prev.kind, zone.kind, step), SCENERY[prev.kind]
+    if x > zone.end - half:
+        nxt = generator.plan.zone(zone.index + 1)
+        t = 0.5 - (zone.end - x) / _FADE_M
+        step = round(t * _FADE_STEPS)
+        return blend_scenery(zone.kind, nxt.kind, step), SCENERY[zone.kind]
+    own = SCENERY[zone.kind]
+    return own, own
+
+
+# ---- sprites --------------------------------------------------------------------------------
+
+_K = 3
+"""Supersampling factor for cached sprites."""
+
+
+@lru_cache(maxsize=512)
+def tree_sprite(
+    flora: theme.Flora, height: int, color: theme.Color, trunk: theme.Color
+) -> pygame.Surface:
+    """A two-tone tree, cactus or shrub, ``height`` px tall, its base at bottom centre."""
+    w, h = max(4, round(height * 0.8)), max(6, height)
+    big = pygame.Surface((w * _K, h * _K), pygame.SRCALPHA)
+    bw, bh = w * _K, h * _K
+    cx = bw / 2
+    lit = theme.shade(color, 1.16)
+    dark = theme.shade(color, 0.84)
+    match flora:
+        case theme.Flora.PINES:
+            pygame.draw.rect(big, trunk, (cx - bw * 0.05, bh * 0.8, bw * 0.1, bh * 0.2))
+            tiers = ((0.0, 0.45, 0.30), (0.22, 0.66, 0.40), (0.44, 0.86, 0.50))
+            for top, bottom, half in tiers:
+                pts = [(cx, bh * top), (cx + bw * half, bh * bottom), (cx - bw * half, bh * bottom)]
+                pygame.draw.polygon(big, dark, pts)
+                pygame.draw.polygon(
+                    big, lit, [(cx, bh * top), (cx + bw * half, bh * bottom), (cx, bh * bottom)]
+                )
+        case theme.Flora.BROADLEAF:
+            pygame.draw.polygon(
+                big,
+                trunk,
+                [
+                    (cx - bw * 0.06, bh),
+                    (cx - bw * 0.03, bh * 0.5),
+                    (cx + bw * 0.03, bh * 0.5),
+                    (cx + bw * 0.06, bh),
+                ],
+            )
+            puffs = ((0.0, 0.42, 0.3), (-0.2, 0.56, 0.22), (0.2, 0.54, 0.24), (0.04, 0.28, 0.22))
+            for dx, dy, r in puffs:
+                pygame.draw.circle(big, dark, (cx + dx * bw, dy * bh), r * bw)
+            for dx, dy, r in puffs:
+                pygame.draw.circle(
+                    big,
+                    color,
+                    (cx + dx * bw + r * bw * 0.12, dy * bh - r * bw * 0.12),
+                    r * bw * 0.84,
+                )
+            for dx, dy, r in puffs[2:]:
+                pygame.draw.circle(
+                    big, lit, (cx + dx * bw + r * bw * 0.28, dy * bh - r * bw * 0.3), r * bw * 0.5
+                )
+        case theme.Flora.CACTI:
+            arm = bw * 0.09
+
+            def stalk(x0: float, y0: float, x1: float, y1: float, c: theme.Color) -> None:
+                rect = pygame.Rect(0, 0, round(abs(x1 - x0) + arm * 2), round(abs(y1 - y0) + arm))
+                rect.midbottom = (round((x0 + x1) / 2), round(max(y0, y1)))
+                pygame.draw.rect(big, c, rect, border_radius=round(arm))
+
+            stalk(cx, bh, cx, bh * 0.05, dark)
+            stalk(cx - bw * 0.28, bh * 0.58, cx - bw * 0.28, bh * 0.3, dark)
+            stalk(cx + bw * 0.26, bh * 0.48, cx + bw * 0.26, bh * 0.2, dark)
+            pygame.draw.rect(big, dark, (cx - bw * 0.28, bh * 0.5, bw * 0.28, arm * 1.4))
+            pygame.draw.rect(big, dark, (cx, bh * 0.42, bw * 0.26, arm * 1.4))
+            pygame.draw.rect(
+                big, lit, (cx + arm * 0.1, bh * 0.05 + arm, arm * 0.7, bh * 0.9), border_radius=4
+            )
+            pygame.draw.rect(
+                big,
+                lit,
+                (cx + bw * 0.26 + arm * 0.1, bh * 0.2 + arm, arm * 0.7, bh * 0.2),
+                border_radius=4,
+            )
+        case theme.Flora.BARE:
+            pygame.draw.ellipse(big, dark, (bw * 0.1, bh * 0.62, bw * 0.8, bh * 0.4))
+            pygame.draw.ellipse(big, lit, (bw * 0.36, bh * 0.64, bw * 0.4, bh * 0.22))
+    return pygame.transform.smoothscale(big, (w, h))
+
+
+@lru_cache(maxsize=16)
+def haze_band(width: int, height: int, alpha: int) -> pygame.Surface:
+    """Horizon haze: transparent at the top, ``alpha`` at the bottom."""
+    strip = pygame.Surface((1, max(1, height)), pygame.SRCALPHA)
+    for y in range(height):
+        t = y / max(1, height - 1)
+        strip.set_at((0, y), (*theme.HAZE, round(alpha * t * t * (3 - 2 * t))))
+    return pygame.transform.scale(strip, (width, max(1, height)))
+
+
+def _make_cloud(rng: random.Random, scale: float) -> pygame.Surface:
+    """A cumulus: a flat shaded base, puffs rising in the middle and a sunlit top-right."""
+    w, h = round(240 * scale), round(110 * scale)
+    bw, bh = w * _K, h * _K
+    big = pygame.Surface((bw, bh), pygame.SRCALPHA)
+    base = bh * 0.86
+    n = rng.randint(5, 7)
+    puffs: list[tuple[float, float]] = []
+    for i in range(n):
+        t = (i + 0.5) / n
+        r = bw * (0.09 + 0.12 * math.sin(math.pi * t) ** 1.4) * rng.uniform(0.85, 1.15)
+        puffs.append((bw * (0.12 + 0.76 * t), r))
+    capsule = pygame.Rect(0, 0, round(bw * 0.8), round(bh * 0.22))
+    capsule.midbottom = (round(bw * 0.5), round(base))
+
+    def shape(color: theme.Color, dx: float, dy: float, grow: float) -> None:
+        pygame.draw.rect(big, color, capsule.move(dx, dy), border_radius=capsule.height // 2)
+        for x, r in puffs:
+            pygame.draw.circle(big, color, (x + dx, base - r * 0.7 + dy), r * grow)
+
+    shape(theme.CLOUD_SHADE, 0, 0, 1.0)
+    big.set_clip(pygame.Rect(0, 0, bw, round(base - bh * 0.1)))
+    shape(theme.CLOUD_LIGHT, bw * 0.012, -bh * 0.075, 0.97)
+    shape(theme.CLOUD, 0, -bh * 0.045, 0.95)
+    big.set_clip(None)
+    image = pygame.transform.smoothscale(big, (w, h))
+    image.set_alpha(236)
+    return image
+
+
+def _make_streak(rng: random.Random) -> pygame.Surface:
+    """A thin, faint cirrus streak high in the sky."""
+    w, h = rng.randint(220, 380), rng.randint(14, 22)
+    image = pygame.Surface((w, h), pygame.SRCALPHA)
+    image.fill((*theme.CLOUD_STREAK, 0))  # so blurred edges fade to white, not black
+    pygame.draw.ellipse(image, (*theme.CLOUD_STREAK, 255), (h, h * 0.3, w - 2 * h, h * 0.4))
+    pygame.draw.ellipse(image, (*theme.CLOUD_STREAK, 255), (w * 0.3, h * 0.15, w * 0.35, h * 0.45))
+    image = pygame.transform.gaussian_blur(image, 3)
+    image.set_alpha(rng.randint(90, 140))
+    return image
+
+
+# ---- layers ---------------------------------------------------------------------------------
+
+
 @dataclass(frozen=True)
 class _HillLayer:
-    color: theme.Color
+    depth: int  # 0 = far, 2 = near
     parallax: float  # fraction of camera motion this layer follows
     base: float  # baseline as a fraction of screen height
     amplitude_px: float
     wavelength_px: float
-    trees: bool
+    tree_px: float  # tallest tree, 0 for none
+    tree_mix: float  # how far tree colours lean toward the hill colour (distance)
 
 
 _LAYERS = (
-    _HillLayer(theme.HILL_FAR, 0.12, 0.50, 70, 900, trees=False),
-    _HillLayer(theme.HILL_MID, 0.25, 0.58, 55, 620, trees=True),
-    _HillLayer(theme.HILL_NEAR, 0.45, 0.68, 40, 420, trees=True),
+    _HillLayer(0, 0.14, 0.53, 62, 880, 18, 0.55),
+    _HillLayer(1, 0.26, 0.61, 50, 620, 30, 0.3),
+    _HillLayer(2, 0.45, 0.71, 40, 420, 46, 0.0),
 )
-
-
-def _make_cloud(rng: random.Random, scale: float) -> pygame.Surface:
-    w, h = round(220 * scale), round(90 * scale)
-    k = 2
-    big = pygame.Surface((w * k, h * k), pygame.SRCALPHA)
-    base_y = h * k * 0.78
-    puffs = [
-        (0.22, 0.20),
-        (0.40, 0.34),
-        (0.60, 0.28),
-        (0.78, 0.18),
-    ]
-    for fx, fr in puffs:
-        r = (fr + rng.uniform(-0.04, 0.05)) * w * k * 0.62
-        cx = fx * w * k
-        pygame.draw.circle(big, theme.CLOUD_SHADE, (cx, base_y - r * 0.55 + 6 * k), r)
-    for fx, fr in puffs:
-        r = (fr + rng.uniform(-0.03, 0.03)) * w * k * 0.6
-        cx = fx * w * k
-        pygame.draw.circle(big, theme.CLOUD, (cx, base_y - r * 0.6), r)
-    pygame.draw.rect(
-        big, theme.CLOUD, (w * k * 0.2, base_y - 14 * k * scale, w * k * 0.6, 14 * k * scale)
-    )
-    pygame.draw.rect(big, (0, 0, 0, 0), (0, base_y, w * k, h * k))
-    image = pygame.transform.smoothscale(big, (w, h))
-    image.set_alpha(225)
-    return image
 
 
 @dataclass
@@ -80,91 +259,328 @@ class _Cloud:
     speed: float  # px per second drift
 
 
+@dataclass
+class _Bird:
+    x: float
+    y: float
+    speed: float
+    phase: float
+    size: float
+
+
 class Backdrop:
     def __init__(self, size: tuple[int, int], seed: int = 0) -> None:
         self.size = size
         w, h = size
         rng = random.Random(seed)
-        self.sky = prims.vertical_gradient(size, theme.SKY_STOPS).copy()
-        sun = (round(w * 0.78), round(h * 0.24))
-        glow = prims.radial_glow(220, theme.SUN, 120)
-        self.sky.blit(glow, (sun[0] - 220, sun[1] - 220))
-        prims.circle(self.sky, sun, 34, theme.SUN)
-        self._band = w + 500
+        self.sky = _paint_sky(size)
+        self._band = w + 600
+        self.streaks = [
+            _Cloud(
+                _make_streak(rng),
+                rng.uniform(0, self._band),
+                rng.uniform(h * 0.04, h * 0.2),
+                0.01,
+                rng.uniform(1.5, 3),
+            )
+            for _ in range(4)
+        ]
         self.clouds = [
             _Cloud(
-                _make_cloud(rng, rng.uniform(0.55, 1.15)),
+                _make_cloud(rng, rng.uniform(0.5, 1.1)),
                 rng.uniform(0, self._band),
-                rng.uniform(h * 0.06, h * 0.38),
+                rng.uniform(h * 0.06, h * 0.34),
                 rng.uniform(0.02, 0.06),
                 rng.uniform(4, 10),
             )
             for _ in range(6)
         ]
         self.clouds.sort(key=lambda c: c.parallax)
+        self.birds = [
+            _Bird(
+                rng.uniform(0, self._band),
+                rng.uniform(h * 0.12, h * 0.3),
+                rng.uniform(14, 26),
+                rng.uniform(0, math.tau),
+                rng.uniform(4, 7),
+            )
+            for _ in range(3)
+        ]
+        self._mountain_phase = (rng.uniform(0, math.tau), rng.uniform(0, math.tau))
         self._phases = [[rng.uniform(0, math.tau) for _ in range(3)] for _ in _LAYERS]
         self.time = 0.0
 
     def update(self, dt: float) -> None:
         self.time += dt
 
-    def draw(self, surface: pygame.Surface, camera: Camera) -> None:
+    def draw(
+        self,
+        surface: pygame.Surface,
+        camera: Camera,
+        scenery: theme.Scenery = theme.MEADOW_SCENERY,
+        previous: theme.Scenery | None = None,
+    ) -> None:
+        """Paint the whole background. ``previous`` is the scenery being faded out, if any:
+        trees switch to the new flora one by one rather than all at once."""
         surface.blit(self.sky, (0, 0))
         cam_px = camera.cx * camera.ppm
+        rise = camera.cy * camera.ppm
+        for streak in self.streaks:
+            x = (streak.x - cam_px * streak.parallax + self.time * streak.speed) % self._band
+            surface.blit(streak.image, (round(x - 300), round(streak.y + rise * 0.01)))
+        self._draw_mountains(surface, cam_px, rise, scenery)
         for cloud in self.clouds:
-            x = (cloud.x - cam_px * cloud.parallax + self.time * cloud.speed) % self._band - 250
-            surface.blit(cloud.image, (round(x), round(cloud.y)))
+            x = (cloud.x - cam_px * cloud.parallax + self.time * cloud.speed) % self._band - 300
+            surface.blit(cloud.image, (round(x), round(cloud.y + rise * cloud.parallax * 0.5)))
+        self._draw_birds(surface, cam_px)
+        previous = previous or scenery
         for layer, phases in zip(_LAYERS, self._phases, strict=True):
-            self._draw_hills(surface, camera, layer, phases)
+            self._draw_hills(surface, camera, layer, phases, scenery=scenery, previous=previous)
 
-    def _hill_height(self, u: float, layer: _HillLayer, phases: list[float]) -> float:
+    # ---- mountains ---------------------------------------------------------------------
+
+    def _mountain_height(self, u: float, amp: float, mesa: float) -> float:
+        p0, p1 = self._mountain_phase
+        r1 = 1 - abs(math.sin(u * _MOUNTAIN_K + p0))
+        r2 = 1 - abs(math.sin(u * _MOUNTAIN_K * 2.3 + p1))
+        r0 = 0.5 + 0.5 * math.sin(u * _MOUNTAIN_K * 0.37 + p1 * 2)
+        ridge: float = (0.5 + 0.5 * r0) * (0.74 * r1**1.5 + 0.26 * r2**1.2)
+        if mesa > 0:
+            ridge = ridge * (1 - mesa) + min(1.0, ridge * 1.9) * 0.62 * mesa
+        return amp * ridge
+
+    def _draw_mountains(
+        self, surface: pygame.Surface, cam_px: float, rise: float, scenery: theme.Scenery
+    ) -> None:
+        w, h = self.size
+        parallax = 0.05
+        offset = cam_px * parallax
+        base = h * 0.6 + rise * parallax * 0.5
+        amp = h * 0.3
+        mesa = scenery.mesa
+        cols = range(-_STEP_PX, w + 2 * _STEP_PX, _STEP_PX)
+        heights = [self._mountain_height(sx + offset, amp, mesa) for sx in cols]
+        ridge = [(sx, base - hh) for sx, hh in zip(cols, heights, strict=True)]
+        bottom = h + 2
+        prims.polygon(
+            surface, [(ridge[0][0], bottom), *ridge, (ridge[-1][0], bottom)], scenery.mountain
+        )
+
+        # snow caps: the part of every peak above the snowline, with a ragged lower edge
+        if scenery.snowline > 0.02:
+            line_h = amp * (1 - scenery.snowline)
+            run: list[tuple[float, float, float]] = []
+            for (sx, top), hh in zip(ridge, heights, strict=True):
+                if hh > line_h - 4:
+                    jag = 7 * math.sin((sx + offset) * 0.09) + 5 * math.sin((sx + offset) * 0.23)
+                    run.append((sx, top, max(top, base - line_h + jag)))
+                elif run:
+                    self._snow(surface, run, scenery.snow)
+                    run = []
+            if run:
+                self._snow(surface, run, scenery.snow)
+
+        # the shadowed (left-facing) side of every main peak
+        p0, _ = self._mountain_phase
+        k = _MOUNTAIN_K
+        n0 = math.floor((offset - 200) * k / math.pi + p0 / math.pi)
+        n1 = math.ceil((offset + w + 200) * k / math.pi + p0 / math.pi)
+        shadow = (*theme.shade(scenery.mountain_shadow, 0.78), 70)
+        for n in range(n0, n1 + 1):
+            peak_u = (n * math.pi - p0) / k
+            valley_u = ((n - 0.5) * math.pi - p0) / k
+            peak_x, valley_x = peak_u - offset, valley_u - offset
+            if peak_x < -200 or valley_x > w + 200:
+                continue
+            pts: list[tuple[float, float]] = [(valley_x, bottom)]
+            steps = 14
+            for i in range(steps + 1):
+                px = valley_x + (peak_x - valley_x) * i / steps
+                pts.append((px, base - self._mountain_height(px + offset, amp, mesa)))
+            crease = peak_x + (peak_x - valley_x) * 0.35
+            pts.append((crease, bottom))
+            prims.polygon(surface, pts, shadow)
+
+        band = round(amp * 0.8)
+        surface.blit(haze_band(w, band, 170), (0, round(base - band * 0.5)))
+        fill = theme.lerp_color(scenery.mountain, theme.HAZE, 170 / 255)
+        pygame.draw.rect(surface, fill, (0, round(base + band * 0.5) - 1, w, max(0, h - base)))
+
+    @staticmethod
+    def _snow(
+        surface: pygame.Surface, run: list[tuple[float, float, float]], color: theme.Color
+    ) -> None:
+        if len(run) < 2:
+            return
+        top = [(x, t) for x, t, _ in run]
+        bottom = [(x, b) for x, _, b in reversed(run)]
+        prims.polygon(surface, [*top, *bottom], color)
+
+    # ---- birds -------------------------------------------------------------------------
+
+    def _draw_birds(self, surface: pygame.Surface, cam_px: float) -> None:
+        for bird in self.birds:
+            x = (bird.x + self.time * bird.speed - cam_px * 0.08) % self._band - 300
+            y = bird.y + math.sin(self.time * 0.7 + bird.phase) * 6
+            flap = math.sin(self.time * 9 + bird.phase)
+            s = bird.size
+            wing_y = y - flap * s * 0.6
+            prims.polyline(
+                surface,
+                [(x - s, wing_y), (x - s * 0.35, y - s * 0.1), (x, y + s * 0.15)],
+                2,
+                theme.BIRD,
+            )
+            prims.polyline(
+                surface,
+                [(x, y + s * 0.15), (x + s * 0.35, y - s * 0.1), (x + s, wing_y)],
+                2,
+                theme.BIRD,
+            )
+
+    # ---- hills -------------------------------------------------------------------------
+
+    def _hill_height(self, u: float, layer: _HillLayer, phases: list[float], mesa: float) -> float:
         k = math.tau / layer.wavelength_px
-        return layer.amplitude_px * (
+        raw = (
             0.6 * math.sin(u * k + phases[0])
             + 0.3 * math.sin(u * k * 2.3 + phases[1])
             + 0.1 * math.sin(u * k * 5.1 + phases[2])
         )
+        if mesa > 0:
+            # steep sides, flat tops: squash the wave through a hard clamp
+            flat = max(-0.55, min(0.5, raw * 2.6)) + 0.04 * math.sin(u * k * 9.0)
+            raw = raw * (1 - mesa) + flat * mesa
+        return layer.amplitude_px * raw
 
     def _draw_hills(
-        self, surface: pygame.Surface, camera: Camera, layer: _HillLayer, phases: list[float]
+        self,
+        surface: pygame.Surface,
+        camera: Camera,
+        layer: _HillLayer,
+        phases: list[float],
+        *,
+        scenery: theme.Scenery,
+        previous: theme.Scenery,
     ) -> None:
         w, h = self.size
+        color = (scenery.hill_far, scenery.hill_mid, scenery.hill_near)[layer.depth]
         offset_x = camera.cx * camera.ppm * layer.parallax
         # follow the camera vertically a little, so climbing reveals more sky
         base = h * layer.base + camera.cy * camera.ppm * layer.parallax * 0.5
-        points: list[tuple[float, float]] = [(0, h)]
-        for sx in range(0, w + _HILL_STEP_PX, _HILL_STEP_PX):
-            u = sx + offset_x
-            points.append((sx, base - self._hill_height(u, layer, phases)))
-        points.append((w, h))
-        prims.polygon(surface, points, layer.color)
-        if layer.trees:
-            self._draw_trees(surface, layer, phases, offset_x, base)
+        cols = range(-_STEP_PX, w + 2 * _STEP_PX, _STEP_PX)
+        ridge = [
+            (sx, base - self._hill_height(sx + offset_x, layer, phases, scenery.mesa))
+            for sx in cols
+        ]
+        prims.polygon(surface, [(ridge[0][0], h + 2), *ridge, (ridge[-1][0], h + 2)], color)
+        self._draw_hill_light(surface, ridge, color, scenery.mesa, layer.depth)
+        if layer.tree_px:
+            self._draw_trees(
+                surface,
+                layer,
+                phases,
+                offset_x=offset_x,
+                base=base,
+                scenery=scenery,
+                previous=previous,
+                hill=color,
+            )
+        band = round(layer.amplitude_px * 2.2)
+        alpha = (150, 110, 60)[layer.depth]
+        surface.blit(haze_band(w, band, alpha), (0, round(base + layer.amplitude_px * 0.2)))
+        fill_top = round(base + layer.amplitude_px * 0.2 + band)
+        if fill_top < h:
+            pygame.draw.rect(
+                surface,
+                theme.lerp_color(color, theme.HAZE, alpha / 255),
+                (0, fill_top - 1, w, h - fill_top + 1),
+            )
+
+    @staticmethod
+    def _draw_hill_light(
+        surface: pygame.Surface,
+        ridge: Sequence[tuple[float, float]],
+        color: theme.Color,
+        mesa: float,
+        depth: int,
+    ) -> None:
+        """A sunlit band under every right-facing slope, a shadow under left-facing ones."""
+        lit = theme.shade(color, 1.12)
+        dark = theme.shade(color, 0.9)
+        thick = (5.0, 7.0, 9.0)[depth] * (1 + mesa)
+        for a, b in itertools.pairwise(ridge):
+            slope = (b[1] - a[1]) / max(1.0, b[0] - a[0])
+            if abs(slope) < 0.08:
+                continue
+            tone = lit if slope > 0 else dark
+            t = min(1.0, abs(slope) * 2.5) * thick
+            prims.polygon(surface, [a, b, (b[0], b[1] + t), (a[0], a[1] + t)], tone)
 
     def _draw_trees(
         self,
         surface: pygame.Surface,
         layer: _HillLayer,
         phases: list[float],
+        *,
         offset_x: float,
         base: float,
+        scenery: theme.Scenery,
+        previous: theme.Scenery,
+        hill: theme.Color,
     ) -> None:
         w = self.size[0]
-        cell = 46.0
-        color = theme.shade(layer.color, 0.86)
-        size = 1.0 if layer.parallax > 0.3 else 0.7
+        cell = 30.0 + 10 * layer.depth
+        foliage = theme.lerp_color(scenery.foliage, hill, layer.tree_mix)
+        foliage = theme.lerp_color(foliage, theme.HAZE, 0.15 * (2 - layer.depth))
+        trunk = theme.lerp_color(scenery.trunk, hill, layer.tree_mix)
         first = math.floor(offset_x / cell)
-        for i in range(first, first + int(w / cell) + 2):
-            r = hash01(i, round(layer.parallax * 100))
-            if r > 0.35:
+        salt = 31 + layer.depth
+        for i in range(first, first + int(w / cell) + 3):
+            r = hash01(i, salt)
+            if r > 0.42:
                 continue
-            u = i * cell + r * cell
+            u = i * cell + hash01(i, salt + 5) * cell
             sx = u - offset_x
-            ground = base - self._hill_height(u, layer, phases)
-            height = (26 + 30 * hash01(i, 7)) * size
-            half = height * 0.32
-            prims.polygon(
-                surface,
-                [(sx, ground - height), (sx + half, ground + 2), (sx - half, ground + 2)],
-                color,
-            )
+            ground = base - self._hill_height(u, layer, phases, scenery.mesa)
+            flora = scenery.flora
+            if previous.flora is not flora and hash01(i, salt + 9) > 0.5:
+                flora = previous.flora
+            if flora is theme.Flora.CACTI and r > 0.2:
+                continue  # sparse in the desert
+            size = 0.6 + 0.4 * hash01(i, salt + 3)
+            # quantised so the sprite cache stays small
+            height = round(layer.tree_px * size / 3) * 3
+            if height < 6:
+                continue
+            sprite = tree_sprite(flora, height, foliage, trunk)
+            surface.blit(sprite, sprite.get_rect(midbottom=(round(sx), round(ground + 3))))
+
+
+def _paint_sky(size: tuple[int, int]) -> pygame.Surface:
+    """Gradient sky with the sun, its glow and faint rays baked in."""
+    w, h = size
+    sky = prims.vertical_gradient(size, theme.SKY_STOPS).copy()
+    sun = (round(w * _SUN_AT[0]), round(h * _SUN_AT[1]))
+    rays = pygame.Surface(size, pygame.SRCALPHA)
+    reach = math.hypot(w, h)
+    for k in range(9):
+        a = math.radians(200 + k * 17 + 5 * math.sin(k * 2.1))
+        spread = math.radians(3.5 + 2 * (k % 3))
+        prims.polygon(
+            rays,
+            [
+                sun,
+                (sun[0] + math.cos(a - spread) * reach, sun[1] - math.sin(a - spread) * reach),
+                (sun[0] + math.cos(a + spread) * reach, sun[1] - math.sin(a + spread) * reach),
+            ],
+            (*theme.SUN, 10),
+        )
+    sky.blit(rays, (0, 0))
+    big_glow = prims.radial_glow(380, theme.SUN, 70)
+    sky.blit(big_glow, (sun[0] - 380, sun[1] - 380))
+    glow = prims.radial_glow(150, theme.SUN, 150)
+    sky.blit(glow, (sun[0] - 150, sun[1] - 150))
+    prims.circle(sky, sun, 38, theme.lerp_color(theme.SUN, (255, 255, 255), 0.2))
+    prims.circle(sky, sun, 32, (255, 252, 236))
+    return sky

@@ -9,7 +9,7 @@ from torque.domain.design import VehicleDesign
 from torque.domain.sharing import Challenge, encode_challenge
 from torque.game.audio.run_sounds import RunSounds
 from torque.game.render import prims
-from torque.game.render.backdrop import Backdrop
+from torque.game.render.backdrop import Backdrop, scenery_at
 from torque.game.render.camera import Camera
 from torque.game.render.draw import (
     draw_distance_markers,
@@ -225,7 +225,7 @@ class RunScene(Scene):
 
     def _draw_world(self, surface: pygame.Surface) -> None:
         terrain = self.session.terrain
-        self.backdrop.draw(surface, self.camera)
+        self.backdrop.draw(surface, self.camera, *scenery_at(terrain.generator, self.camera.cx))
         draw_terrain(surface, self.camera, terrain)
         draw_zone_signs(surface, self.camera, terrain, self.ctx.fonts)
         draw_distance_markers(

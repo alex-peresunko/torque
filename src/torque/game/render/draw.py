@@ -6,6 +6,7 @@ Build scene and the toolbar icons, so a part looks the same everywhere.
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Callable, Collection, Sequence
 from functools import lru_cache
@@ -66,6 +67,9 @@ def _blended(a: ZoneKind, b: ZoneKind, step: int) -> theme.GroundPalette:
         mix(pa.deep, pb.deep, t),
         mix(pa.pebble, pb.pebble, t),
         tufts=pa.tufts if t < 0.5 else pb.tufts,
+        flowers=pa.flowers if t < 0.5 else pb.flowers,
+        shrubs=pa.shrubs if t < 0.5 else pb.shrubs,
+        stones=pa.stones if t < 0.5 else pb.stones,
     )
 
 
@@ -156,25 +160,60 @@ def draw_ground(
             for (x, y), h in zip(points, hills, strict=True)
         ]
         layers.append((color, line))
-    for color, line in layers:
+    seam = max(1.5, camera.scale(0.035))
+    for k, (color, line) in enumerate(layers):
         if min(p[1] for p in line) > bottom:
             continue
         prims.polygon(surface, [(line[0][0], bottom), *line, (line[-1][0], bottom)], color)
+        if k:  # a lighter sediment seam along the top of each deeper stratum
+            prims.polyline(surface, line, seam, theme.shade(color, 1.1))
 
-    _draw_pebbles(
-        surface, camera, x0=points[0][0], x1=points[-1][0], height=height, base=palette.pebble
+    _draw_soil_detail(
+        surface, camera, x0=points[0][0], x1=points[-1][0], height=height, palette=palette
     )
 
+    grassy = palette.tufts or palette.flowers
     top = [camera.world_to_screen(x, y) for x, y in points]
-    under = [camera.world_to_screen(x, y - _GRASS_M) for x, y in points]
-    prims.polygon(surface, [*top, *reversed(under)], palette.cap)
-    edge = max(2.0, camera.scale(0.05))
-    prims.polyline(surface, under, edge, palette.cap_dark)
-    prims.polyline(surface, top, max(2.0, camera.scale(0.04)), palette.cap_light)
+    under = [camera.world_to_screen(x, y - d) for x, y, d in _cap_edge(points, grassy)]
+    # soft shadow the cap casts on the soil just below it
+    drop = max(3.0, camera.scale(0.16))
+    shade = [(x, y + drop) for x, y in under]
+    prims.polygon(surface, [*under, *reversed(shade)], (*theme.shade(palette.top, 0.5), 60))
+    prims.polygon(surface, [*top, *reversed(under)], palette.cap_dark)
+    inner = [camera.world_to_screen(x, y - d * 0.78) for x, y, d in _cap_edge(points, grassy)]
+    prims.polygon(surface, [*top, *reversed(inner)], palette.cap)
+    prims.polyline(surface, top, max(2.0, camera.scale(0.05)), palette.cap_light)
+    x0, x1 = points[0][0], points[-1][0]
+    if palette.stones:
+        _draw_surface_stones(surface, camera, x0=x0, x1=x1, height=height, palette=palette)
+    if palette.shrubs:
+        _draw_shrubs(surface, camera, x0=x0, x1=x1, height=height)
     if palette.tufts:
-        _draw_tufts(
-            surface, camera, x0=points[0][0], x1=points[-1][0], height=height, palette=palette
-        )
+        _draw_tufts(surface, camera, x0=x0, x1=x1, height=height, palette=palette)
+    if palette.flowers:
+        _draw_flowers(surface, camera, x0=x0, x1=x1, height=height, palette=palette)
+
+
+_SCALLOP_M = 0.42
+"""Width of the rounded lobes hanging under a grass cap."""
+
+
+def _cap_edge(points: Sequence[Point], grassy: bool) -> list[tuple[float, float, float]]:
+    """The cap's lower edge as ``(x, y, depth)``: lobed under grass, gently wavy otherwise."""
+    lobe = 0.55 if grassy else 0.18
+    out: list[tuple[float, float, float]] = []
+    for (xa, ya), (xb, yb) in itertools.pairwise(points):
+        n = max(1, math.ceil(abs(xb - xa) / (_SCALLOP_M / 3)))
+        for i in range(n):
+            t = i / n
+            x = xa + (xb - xa) * t
+            cell = math.floor(x / _SCALLOP_M)
+            phase = abs(math.sin(math.pi * x / _SCALLOP_M)) ** 0.7
+            depth = _GRASS_M * (1 + lobe * phase * (0.6 + 0.4 * hash01(cell, 41)))
+            out.append((x, ya + (yb - ya) * t, depth))
+    x, y = points[-1]
+    out.append((x, y, _GRASS_M))
+    return out
 
 
 def _draw_rocks(
@@ -206,6 +245,10 @@ def _split_rocks(knots: Sequence[tuple[float, float]]) -> list[list[tuple[float,
     return rocks
 
 
+_LIGHT = (0.55, 0.83)
+"""Direction toward the sun (x right, y up), shared by everything lit in the world."""
+
+
 def _draw_rock(
     surface: pygame.Surface,
     camera: Camera,
@@ -213,52 +256,152 @@ def _draw_rock(
     knots: Sequence[tuple[float, float]],
     salt: int,
 ) -> None:
-    sink = 0.0
+    """A low-poly boulder: every top edge is a facet lit by how much it faces the sun."""
     top = [camera.world_to_screen(x, hill(x) + h) for x, h in knots]
     left, right = knots[0][0], knots[-1][0]
-    base = [
-        camera.world_to_screen(right, hill(right) - sink),
-        camera.world_to_screen(left, hill(left) - sink),
-    ]
+    base_l = camera.world_to_screen(left, hill(left))
+    base_r = camera.world_to_screen(right, hill(right))
     color = theme.shade(theme.ROCK, 0.85 + 0.25 * hash01(round(left * 100), salt))
-    prims.polygon(surface, [*top, *base], theme.shade(color, 0.62))
-    inset = max(1.5, camera.scale(0.04))
-    inner = [(x, y + inset) for x, y in top[1:-1]]
-    if len(inner) >= 2:
-        prims.polygon(surface, [top[0], *inner, top[-1], *base], color)
-        peak = max(range(len(top)), key=lambda i: -top[i][1])
-        prims.polyline(
-            surface, top[: peak + 1], max(1.5, camera.scale(0.03)), theme.shade(color, 1.25)
-        )
+    prims.polygon(surface, [*top, base_r, base_l], theme.shade(color, 0.6))
+    peak = min(top, key=lambda p: p[1])
+    core = (
+        (base_l[0] + base_r[0]) / 2 * 0.6 + peak[0] * 0.4,
+        (base_l[1] + base_r[1]) / 2 * 0.55 + peak[1] * 0.45,
+    )
+    for a, b in itertools.pairwise(top):
+        dx, dy = b[0] - a[0], -(b[1] - a[1])
+        length = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / length, dx / length  # outward normal of a left-to-right outline
+        light = max(0.0, nx * _LIGHT[0] + ny * _LIGHT[1])
+        prims.polygon(surface, [a, b, core], theme.shade(color, 0.66 + 0.62 * light))
+    lower = [base_l, core, base_r]
+    prims.polygon(surface, lower, theme.shade(color, 0.62))
+    prims.polyline(surface, top, max(1.0, camera.scale(0.015)), theme.shade(color, 0.66))
 
 
 def _cells(x0: float, x1: float) -> range:
     return range(math.floor(x0 / _DECOR_CELL_M), math.ceil(x1 / _DECOR_CELL_M))
 
 
-def _draw_pebbles(
+def _draw_soil_detail(
     surface: pygame.Surface,
     camera: Camera,
     *,
     x0: float,
     x1: float,
     height: HeightFn,
-    base: theme.Color,
+    palette: theme.GroundPalette,
 ) -> None:
+    """Buried pebbles with a lit top and short sediment streaks, at hashed spots."""
+    h_max = surface.get_height()
     for i in _cells(x0, x1):
-        if hash01(i, 11) > 0.45:
-            continue
+        r = hash01(i, 11)
         x = (i + hash01(i, 12)) * _DECOR_CELL_M
         depth = 0.45 + 2.2 * hash01(i, 13)
-        size = camera.scale(0.05 + 0.08 * hash01(i, 14))
         cx, cy = camera.world_to_screen(x, height(x) - depth)
-        if cy > surface.get_height() + size:
+        if cy > h_max + 20:
             continue
-        rect = pygame.Rect(0, 0, round(size * 2.2), round(size * 1.4))
-        rect.center = (round(cx), round(cy))
-        color = theme.shade(base, 0.8 + 0.25 * hash01(i, 15) - 0.25 * (depth > 1.5))
-        pygame.draw.ellipse(surface, theme.shade(base, 0.62), rect.move(0, 2))
-        pygame.draw.ellipse(surface, color, rect)
+        layer = palette.top if depth < 0.75 else palette.mid if depth < 2.3 else palette.deep
+        if r < 0.4:
+            size = camera.scale(0.05 + 0.08 * hash01(i, 14))
+            rect = pygame.Rect(0, 0, max(2, round(size * 2.2)), max(2, round(size * 1.4)))
+            rect.center = (round(cx), round(cy))
+            color = theme.lerp_color(palette.pebble, layer, 0.25 * (depth > 1.5))
+            pygame.draw.ellipse(surface, theme.shade(layer, 0.72), rect.move(0, 2))
+            pygame.draw.ellipse(surface, color, rect)
+            shine = rect.inflate(-rect.width // 2, -rect.height // 2).move(
+                rect.width // 8, -rect.height // 6
+            )
+            if shine.width >= 2:
+                pygame.draw.ellipse(surface, theme.shade(color, 1.18), shine)
+        elif r < 0.75:
+            length = camera.scale(0.3 + 0.5 * hash01(i, 16))
+            prims.line(
+                surface,
+                (cx - length / 2, cy),
+                (cx + length / 2, cy),
+                max(1.5, camera.scale(0.025)),
+                theme.shade(layer, 0.9 if hash01(i, 17) < 0.6 else 1.07),
+            )
+
+
+def _draw_surface_stones(
+    surface: pygame.Surface,
+    camera: Camera,
+    *,
+    x0: float,
+    x1: float,
+    height: HeightFn,
+    palette: theme.GroundPalette,
+) -> None:
+    if camera.scale(0.1) < 2:
+        return
+    for i in _cells(x0, x1):
+        if hash01(i, 51) > 0.35:
+            continue
+        x = (i + hash01(i, 52)) * _DECOR_CELL_M
+        bx, by = camera.world_to_screen(x, height(x))
+        w = camera.scale(0.12 + 0.14 * hash01(i, 53))
+        h = w * 0.6
+        rect = pygame.Rect(0, 0, max(3, round(w * 2)), max(2, round(h * 2)))
+        rect.midbottom = (round(bx), round(by + h * 0.6))
+        color = theme.shade(palette.pebble, 0.85 + 0.2 * hash01(i, 54))
+        pygame.draw.ellipse(surface, theme.shade(color, 0.7), rect)
+        pygame.draw.ellipse(surface, color, rect.inflate(-2, -2).move(1, -1))
+
+
+def _draw_shrubs(
+    surface: pygame.Surface, camera: Camera, *, x0: float, x1: float, height: HeightFn
+) -> None:
+    """Dry desert scrub: a dome of twigs."""
+    size = camera.scale(0.22)
+    if size < 3:
+        return
+    for i in _cells(x0, x1):
+        if hash01(i, 61) > 0.22:
+            continue
+        x = (i + hash01(i, 62)) * _DECOR_CELL_M
+        bx, by = camera.world_to_screen(x, height(x))
+        s = size * (0.7 + 0.6 * hash01(i, 63))
+        for k in range(7):
+            a = math.pi * (0.12 + 0.76 * k / 6)
+            tip = (bx + math.cos(a) * s * 1.3, by - math.sin(a) * s)
+            color = theme.SHRUB if k % 2 else theme.SHRUB_DARK
+            prims.line(surface, (bx, by + 1), tip, max(1.2, s * 0.1), color)
+            prims.circle(surface, tip, max(1.0, s * 0.12), color)
+
+
+def _draw_flowers(
+    surface: pygame.Surface,
+    camera: Camera,
+    *,
+    x0: float,
+    x1: float,
+    height: HeightFn,
+    palette: theme.GroundPalette,
+) -> None:
+    size = camera.scale(0.05)
+    if size < 1.5:
+        return
+    for i in _cells(x0, x1):
+        if hash01(i, 71) > 0.3:
+            continue
+        x = (i + hash01(i, 72)) * _DECOR_CELL_M
+        bx, by = camera.world_to_screen(x, height(x))
+        stem = camera.scale(0.16 + 0.12 * hash01(i, 73))
+        lean = (hash01(i, 74) - 0.5) * stem * 0.5
+        head = (bx + lean, by - stem)
+        prims.line(surface, (bx, by + 1), head, max(1.2, size * 0.4), palette.cap_dark)
+        color = theme.FLOWERS[int(hash01(i, 75) * len(theme.FLOWERS))]
+        for k in range(5):
+            a = k * math.tau / 5 + hash01(i, 76)
+            prims.circle(
+                surface,
+                (head[0] + math.cos(a) * size, head[1] + math.sin(a) * size),
+                size * 0.75,
+                color,
+            )
+        prims.circle(surface, head, size * 0.6, (250, 196, 60))
 
 
 def _draw_tufts(
@@ -270,21 +413,25 @@ def _draw_tufts(
     height: HeightFn,
     palette: theme.GroundPalette,
 ) -> None:
-    blade = camera.scale(0.16)
+    blade = camera.scale(0.18)
     if blade < 3:
         return
     for i in _cells(x0, x1):
-        if hash01(i, 21) > 0.55:
+        if hash01(i, 21) > 0.6:
             continue
         x = (i + hash01(i, 22)) * _DECOR_CELL_M
         bx, by = camera.world_to_screen(x, height(x))
         h = blade * (0.7 + 0.6 * hash01(i, 23))
-        for k, lean in enumerate((-0.45, 0.0, 0.4)):
-            color = palette.cap_light if k == 1 else palette.cap
-            tip = (bx + lean * h + (k - 1) * 2, by - h * (1.0 if k == 1 else 0.75))
+        half = max(1.5, blade * 0.09)
+        for k, lean in enumerate((-0.7, -0.3, 0.05, 0.35, 0.75)):
+            tall = h * (1.0 - abs(lean) * 0.45)
+            color = (palette.cap_dark, palette.cap, palette.cap_light)[(k + i) % 3]
+            root = bx + (k - 2) * half * 1.2
+            mid = (root + lean * tall * 0.35, by - tall * 0.55)
+            tip = (root + lean * tall, by - tall)
             prims.polygon(
                 surface,
-                [(bx + (k - 1) * 3 - 2, by + 1), tip, (bx + (k - 1) * 3 + 2, by + 1)],
+                [(root - half, by + 2), mid, tip, (mid[0] + 0.5, mid[1]), (root + half, by + 2)],
                 color,
             )
 
@@ -404,12 +551,27 @@ def _flag_post(
     base = camera.world_to_screen(x, ground - 0.05)
     top = camera.world_to_screen(x, ground + 1.7)
     prims.line(surface, base, top, max(2.0, camera.scale(0.06)), theme.MARKER)
-    flag_w, flag_h = camera.scale(0.6), camera.scale(0.36)
-    prims.polygon(
-        surface,
-        [top, (top[0] + flag_w, top[1] + flag_h / 2), (top[0], top[1] + flag_h)],
-        color,
-    )
+    flag_w, flag_h = camera.scale(0.7), camera.scale(0.42)
+    t = pygame.time.get_ticks() / 1000 * 5 + x
+    steps = 8
+    upper, lower = [], []
+    for i in range(steps + 1):
+        f = i / steps
+        wave = math.sin(t - f * 4) * flag_h * 0.12 * f
+        upper.append((top[0] + flag_w * f, top[1] + wave + flag_h * 0.06 * f))
+        lower.append((top[0] + flag_w * f, top[1] + flag_h * (1 - 0.12 * f) + wave))
+    prims.polygon(surface, [*upper, *reversed(lower)], color)
+    fold = [p for i, p in enumerate(upper) if i % 4 == 2]
+    for p in fold:
+        prims.line(
+            surface,
+            p,
+            (p[0], p[1] + flag_h * 0.85),
+            max(1.0, flag_w * 0.06),
+            (*theme.shade(color, 0.8), 120),
+            round_caps=False,
+        )
+    prims.circle(surface, top, max(2.0, camera.scale(0.05)), theme.shade(theme.MARKER, 1.6))
     return top
 
 
@@ -442,18 +604,28 @@ def paint_beam(
         nx, ny = -dy / length, dx / length
         if ny > 0:
             nx, ny = -nx, -ny
-        off = inner * 0.22
+        off = inner * 0.3
+        prims.line(
+            surface,
+            (a[0] - nx * off, a[1] - ny * off),
+            (b[0] - nx * off, b[1] - ny * off),
+            max(1.0, inner * 0.3),
+            theme.shade(fill, 0.84),
+            round_caps=False,
+        )
+        off = inner * 0.2
         prims.line(
             surface,
             (a[0] + nx * off, a[1] + ny * off),
             (b[0] + nx * off, b[1] + ny * off),
-            max(1.0, inner * 0.18),
-            theme.lerp_color(fill, theme.BEAM_SHINE, 0.7),
+            max(1.0, inner * 0.2),
+            theme.lerp_color(fill, theme.BEAM_SHINE, 0.75),
             round_caps=False,
         )
 
 
 def paint_spring(surface: pygame.Surface, a: Point, b: Point, scale: float = 1.0) -> None:
+    """A coil-over shock: a helical spring wound around a damper body and rod."""
     dx, dy = b[0] - a[0], b[1] - a[1]
     length = math.hypot(dx, dy)
     if length < 2:
@@ -462,20 +634,34 @@ def paint_spring(surface: pygame.Surface, a: Point, b: Point, scale: float = 1.0
     nx, ny = -uy, ux
     body_end = (a[0] + dx * 0.58, a[1] + dy * 0.58)
     rod_start = (a[0] + dx * 0.45, a[1] + dy * 0.45)
-    prims.line(surface, rod_start, b, max(2.0, 4 * scale), theme.SPRING_ROD)
-    prims.line(surface, a, body_end, 11 * scale, theme.shade(theme.SPRING_BODY, 0.7))
-    prims.line(surface, a, body_end, 7 * scale, theme.SPRING_BODY)
-
-    coils = max(5, round(length / (9 * scale)))
+    coils = max(4, round(length / (11 * scale)))
     amplitude = 8.0 * scale
     lead = 0.08
-    points: list[Point] = [a]
-    for i in range(coils + 1):
-        t = lead + (1 - 2 * lead) * i / coils
-        side = 0.0 if i in (0, coils) else (amplitude if i % 2 else -amplitude)
-        points.append((a[0] + dx * t + nx * side, a[1] + dy * t + ny * side))
-    points.append(b)
-    prims.polyline(surface, points, max(2.0, 2.6 * scale), theme.SPRING)
+    pitch = (1 - 2 * lead) / coils
+
+    def at(t: float, side: float) -> Point:
+        return (a[0] + dx * t + nx * side, a[1] + dy * t + ny * side)
+
+    # a helix seen from the side: short back strands, long front strands leaning forward
+    back: list[tuple[Point, Point]] = []
+    front: list[tuple[Point, Point]] = []
+    for i in range(coils):
+        t0 = lead + i * pitch
+        front.append((at(t0, -amplitude), at(t0 + pitch * 0.5, amplitude)))
+        back.append((at(t0 + pitch * 0.5, amplitude), at(t0 + pitch, -amplitude)))
+    wire = max(2.0, 2.8 * scale)
+    prims.line(surface, rod_start, b, max(2.0, 4 * scale) + 2, theme.BEAM_EDGE)
+    prims.line(surface, rod_start, b, max(2.0, 4 * scale), theme.SPRING_ROD)
+    for p, q in back:
+        prims.line(surface, p, q, wire, theme.shade(theme.SPRING, 0.55))
+    prims.line(surface, a, body_end, 11 * scale, theme.shade(theme.SPRING_BODY, 0.7))
+    prims.line(surface, a, body_end, 7 * scale, theme.SPRING_BODY)
+    prims.line(surface, a, at(lead, -amplitude), wire, theme.SPRING)
+    prims.line(surface, at(1 - lead, -amplitude), b, wire, theme.SPRING)
+    for p, q in front:
+        prims.line(surface, p, q, wire + 2, theme.shade(theme.SPRING_BODY, 0.5))
+    for p, q in front:
+        prims.line(surface, p, q, wire, theme.SPRING)
 
 
 def paint_wheel(
@@ -488,30 +674,61 @@ def paint_wheel(
     hub: bool = True,
 ) -> None:
     r = max(4.0, radius_px)
+    cx, cy = center
+    # tread knobs stand slightly proud of the tyre and rotate with it
+    treads = 18
+    if r >= 10:
+        knob = r * 0.07
+        for k in range(treads):
+            a = angle + k * math.tau / treads
+            c, s = math.cos(a), math.sin(a)
+            p0 = (cx + c * r * 0.9, cy - s * r * 0.9)
+            p1 = (cx + c * (r + knob * 0.35), cy - s * (r + knob * 0.35))
+            prims.line(surface, p0, p1, max(2.0, r * 0.2), theme.WHEEL, round_caps=False)
     prims.circle(surface, center, r, theme.WHEEL)
-    # tread blocks rotate with the tyre
-    treads = 16
-    tread_w = max(2.0, r * 0.14)
-    for k in range(treads):
-        a = angle + k * math.tau / treads
-        c, s = math.cos(a), math.sin(a)
-        p0 = (center[0] + c * r * 0.84, center[1] - s * r * 0.84)
-        p1 = (center[0] + c * r * 0.99, center[1] - s * r * 0.99)
-        prims.line(surface, p0, p1, tread_w, theme.WHEEL_TREAD, round_caps=False)
+    # sidewall: a lighter band with grooves between the knobs
+    prims.circle(surface, center, r * 0.86, theme.WHEEL_TREAD)
+    prims.circle(surface, center, r * 0.76, theme.shade(theme.WHEEL, 1.05))
+    if r >= 10:
+        for k in range(treads):
+            a = angle + (k + 0.5) * math.tau / treads
+            c, s = math.cos(a), math.sin(a)
+            prims.line(
+                surface,
+                (cx + c * r * 0.86, cy - s * r * 0.86),
+                (cx + c * r * 0.97, cy - s * r * 0.97),
+                max(1.0, r * 0.03),
+                theme.shade(theme.WHEEL, 0.7),
+                round_caps=False,
+            )
     rim_r = r * 0.62
     prims.circle(
         surface,
         center,
         rim_r,
         theme.WHEEL_RIM,
-        outline=theme.WHEEL_HUB,
+        outline=theme.shade(theme.WHEEL_HUB, 0.8),
         outline_width=max(2, round(r * 0.06)),
     )
-    spoke_w = max(2.0, r * 0.08)
+    prims.circle(surface, center, rim_r * 0.78, theme.shade(theme.WHEEL_RIM, 0.86))
+    spoke_w = max(2.0, r * 0.1)
     for k in range(5):
         a = angle + k * math.tau / 5
-        end = (center[0] + math.cos(a) * rim_r * 0.82, center[1] - math.sin(a) * rim_r * 0.82)
-        prims.line(surface, center, end, spoke_w, theme.WHEEL_HUB)
+        end = (cx + math.cos(a) * rim_r * 0.84, cy - math.sin(a) * rim_r * 0.84)
+        prims.line(surface, center, end, spoke_w + 2, theme.shade(theme.WHEEL_HUB, 0.75))
+        prims.line(surface, center, end, spoke_w, theme.WHEEL_RIM)
+    if r >= 10:
+        # fixed sun glint on the upper right of the rim
+        arc = [
+            (cx + math.cos(t) * rim_r * 0.9, cy - math.sin(t) * rim_r * 0.9)
+            for t in (math.radians(d) for d in range(20, 85, 8))
+        ]
+        prims.polyline(surface, arc, max(1.5, r * 0.05), theme.shade(theme.WHEEL_RIM, 1.3))
+        arc = [
+            (cx + math.cos(t) * r * 0.81, cy - math.sin(t) * r * 0.81)
+            for t in (math.radians(d) for d in range(30, 80, 8))
+        ]
+        prims.polyline(surface, arc, max(1.5, r * 0.04), theme.shade(theme.WHEEL_TREAD, 1.25))
     if hub:
         paint_hub(surface, center, r, angle, driven=driven)
 
@@ -529,8 +746,19 @@ def paint_hub(
             a = angle + k * math.pi / teeth
             rr = outer if k % 2 == 0 else inner
             gear.append((center[0] + math.cos(a) * rr, center[1] - math.sin(a) * rr))
+        rim = [
+            (center[0] + (x - center[0]) * 1.14, center[1] + (y - center[1]) * 1.14)
+            for x, y in gear
+        ]
+        prims.polygon(surface, rim, theme.shade(theme.ACCENT_DARK, 0.8))
         prims.polygon(surface, gear, theme.ACCENT)
-        prims.circle(surface, center, r * 0.13, theme.ACCENT_DARK)
+        prims.circle(surface, center, r * 0.15, theme.ACCENT_DARK)
+        prims.circle(
+            surface,
+            (center[0] + r * 0.05, center[1] - r * 0.05),
+            r * 0.06,
+            theme.shade(theme.ACCENT, 1.3),
+        )
     else:
         prims.circle(
             surface,
@@ -543,6 +771,7 @@ def paint_hub(
 
 
 def paint_node(surface: pygame.Surface, center: Point, radius_px: float) -> None:
+    """A bolted pin joint: dark ring, steel cap, a bolt head and a glint."""
     r = max(3.0, radius_px)
     prims.circle(
         surface,
@@ -550,67 +779,103 @@ def paint_node(surface: pygame.Surface, center: Point, radius_px: float) -> None
         r,
         theme.NODE,
         outline=theme.NODE_EDGE,
-        outline_width=max(2, round(r * 0.3)),
+        outline_width=max(2, round(r * 0.28)),
     )
     if r >= 5:
+        prims.circle(surface, center, r * 0.34, theme.shade(theme.NODE, 0.7))
         prims.circle(
-            surface, (center[0] - r * 0.15, center[1] - r * 0.15), r * 0.25, theme.HIGHLIGHT
+            surface, (center[0] + r * 0.22, center[1] - r * 0.22), r * 0.2, theme.HIGHLIGHT
         )
 
 
 def paint_ballast(
     surface: pygame.Surface, center: Point, radius_px: float, units: int, angle: float = 0.0
 ) -> None:
+    """A cast-iron weight block: bevelled edges lit from the upper right, a plate per unit."""
     half = max(4.0, radius_px)
-    corners = [
-        prims.rotated(center, (sx * half, sy * half), angle)
-        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))
-    ]
-    prims.polygon(surface, corners, theme.BALLAST_EDGE)
-    inset = max(2.0, half * 0.22)
-    inner = [
-        prims.rotated(center, (sx * (half - inset), sy * (half - inset)), angle)
-        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))
-    ]
-    prims.polygon(surface, inner, theme.BALLAST)
-    # weight plates: one stripe per unit
+
+    def corners(h: float) -> list[Point]:
+        return [
+            prims.rotated(center, (sx * h, sy * h), angle)
+            for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+        ]
+
+    outer = corners(half)
+    prims.polygon(surface, outer, theme.BALLAST_EDGE)
+    inset = max(2.0, half * 0.2)
+    bevel_out, bevel_in = corners(half - max(1.0, half * 0.08)), corners(half - inset)
+    # top-left-right-bottom bevel faces: index pairs into the corner lists
+    faces = ((0, 1, 1.35), (1, 2, 1.15), (2, 3, 0.7), (3, 0, 0.85))
+    for p, q, tone in faces:
+        prims.polygon(
+            surface,
+            [bevel_out[p], bevel_out[q], bevel_in[q], bevel_in[p]],
+            theme.shade(theme.BALLAST, tone),
+        )
+    prims.polygon(surface, bevel_in, theme.BALLAST)
+    inner = half - inset
     for k in range(units):
         t = (k + 1) / (units + 1) * 2 - 1
-        p0 = prims.rotated(center, (-(half - inset) * 0.8, t * (half - inset)), angle)
-        p1 = prims.rotated(center, ((half - inset) * 0.8, t * (half - inset)), angle)
+        p0 = prims.rotated(center, (-inner * 0.7, t * inner), angle)
+        p1 = prims.rotated(center, (inner * 0.7, t * inner), angle)
+        width = max(1.0, half * 0.12)
+        prims.line(surface, p0, p1, width, theme.shade(theme.BALLAST, 0.75), round_caps=False)
         prims.line(
             surface,
-            p0,
-            p1,
-            max(1.0, half * 0.09),
-            theme.shade(theme.BALLAST, 1.25),
+            prims.rotated(p0, (0, -width * 0.5), angle),
+            prims.rotated(p1, (0, -width * 0.5), angle),
+            max(1.0, width * 0.4),
+            theme.shade(theme.BALLAST, 1.3),
             round_caps=False,
         )
+    if half >= 8:
+        for corner in corners(inner * 0.78):
+            prims.circle(surface, corner, max(1.2, half * 0.08), theme.shade(theme.BALLAST, 1.4))
 
 
 def paint_core(surface: pygame.Surface, center: Point, radius_px: float, angle: float) -> None:
+    """The driver's helmet: a racing stripe and visor that turn with it, lit from the sun."""
     r = max(5.0, radius_px)
+    cx, cy = center
     prims.circle(
         surface,
         center,
         r,
-        theme.CORE,
-        outline=theme.CORE_DARK,
-        outline_width=max(2, round(r * 0.14)),
+        theme.CORE_DARK,
+        outline=theme.shade(theme.CORE_DARK, 0.6),
+        outline_width=max(2, round(r * 0.12)),
     )
-    # helmet stripe across the top
+    # sunlit upper right: the shell is lighter away from the shaded lower left
+    prims.circle(surface, (cx + r * 0.08, cy - r * 0.08), r * 0.8, theme.CORE)
     prims.line(
         surface,
-        prims.rotated(center, (-r * 0.15, -r * 0.92), angle),
-        prims.rotated(center, (-r * 0.15, r * 0.92), angle),
-        max(2.0, r * 0.18),
-        theme.shade(theme.CORE, 1.3),
+        prims.rotated(center, (-r * 0.15, -r * 0.86), angle),
+        prims.rotated(center, (-r * 0.15, r * 0.86), angle),
+        max(2.0, r * 0.2),
+        theme.ROCKET_NOSE,
         round_caps=False,
     )
-    visor_c = prims.rotated(center, (r * 0.36, -r * 0.08), angle)
-    prims.circle(surface, visor_c, r * 0.46, theme.VISOR)
-    shine = prims.rotated(center, (r * 0.46, -r * 0.24), angle)
-    prims.circle(surface, shine, r * 0.13, theme.VISOR_SHINE)
+    visor_c = prims.rotated(center, (r * 0.38, -r * 0.06), angle)
+    prims.circle(surface, visor_c, r * 0.5, theme.shade(theme.VISOR, 0.6))
+    prims.circle(surface, visor_c, r * 0.42, theme.VISOR)
+    if r >= 8:
+        glint = [
+            prims.rotated(visor_c, (math.cos(t) * r * 0.3, -math.sin(t) * r * 0.3), 0.0)
+            for t in (math.radians(d) for d in range(30, 101, 10))
+        ]
+        prims.polyline(surface, glint, max(1.5, r * 0.09), theme.VISOR_SHINE)
+    prims.circle(
+        surface,
+        (visor_c[0] + r * 0.06, visor_c[1] + r * 0.12),
+        max(1.0, r * 0.07),
+        (*theme.VISOR_SHINE, 160),
+    )
+    if r >= 8:
+        rim = [
+            (cx + math.cos(t) * r * 0.82, cy - math.sin(t) * r * 0.82)
+            for t in (math.radians(d) for d in range(35, 80, 9))
+        ]
+        prims.polyline(surface, rim, max(1.5, r * 0.08), theme.shade(theme.CORE, 1.35))
 
 
 def _sag_points(a: Point, b: Point, rest_px: float) -> list[Point]:
@@ -635,6 +900,26 @@ def paint_rope(
     width = max(2.0, 3.2 * scale)
     prims.polyline(surface, points, width + 2, theme.ROPE_DARK)
     prims.polyline(surface, points, width, theme.ROPE)
+    if width >= 3:
+        step = width * 1.6
+        for p, q in itertools.pairwise(points):
+            seg = math.hypot(q[0] - p[0], q[1] - p[1])
+            if seg < 1:
+                continue
+            ux, uy = (q[0] - p[0]) / seg, (q[1] - p[1]) / seg
+            nx, ny = -uy, ux
+            d = step / 2
+            while d < seg:
+                c = (p[0] + ux * d, p[1] + uy * d)
+                h = width * 0.45
+                prims.line(
+                    surface,
+                    (c[0] - ux * h + nx * h, c[1] - uy * h + ny * h),
+                    (c[0] + ux * h - nx * h, c[1] + uy * h - ny * h),
+                    1.0,
+                    theme.ROPE_DARK,
+                )
+                d += step
     for p in (a, b):
         prims.circle(surface, p, width * 0.9, theme.ROPE_DARK)
 
@@ -855,6 +1140,17 @@ def paint_thruster(
         return (mid[0] + ux * along + nx * side, mid[1] + uy * along + ny * side)
 
     tail = -half_len
+    fin = theme.ROCKET_DARK
+    for side in (1, -1):
+        prims.polygon(
+            surface,
+            [
+                at(tail + size * 0.75, side * half_w * 0.9),
+                at(tail + size * 0.15, side * half_w * 1.75),
+                at(tail + size * 0.25, side * half_w * 0.9),
+            ],
+            fin,
+        )
     if firing:
         reach = size * (1.5 + 0.5 * flicker)
         prims.polygon(
