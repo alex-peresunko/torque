@@ -14,6 +14,7 @@ from torque.domain.parts import Catalog
 from torque.domain.persistence import DesignRepository, ProfileRepository, ScoreRepository
 from torque.domain.sharing import Challenge
 from torque.game.audio.mixer import Audio
+from torque.game.render.canvas import Canvas
 from torque.game.ui.theme import Fonts
 
 
@@ -66,4 +67,4 @@ class Scene(ABC):
     def update(self, dt: float) -> None: ...
 
     @abstractmethod
-    def draw(self, surface: pygame.Surface) -> None: ...
+    def draw(self, canvas: Canvas) -> None: ...

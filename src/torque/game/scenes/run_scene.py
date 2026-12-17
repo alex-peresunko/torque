@@ -8,9 +8,9 @@ from torque import __version__
 from torque.domain.design import VehicleDesign
 from torque.domain.sharing import Challenge, encode_challenge
 from torque.game.audio.run_sounds import RunSounds
-from torque.game.render import prims
 from torque.game.render.backdrop import Backdrop, scenery_at
 from torque.game.render.camera import Camera
+from torque.game.render.canvas import Canvas, Frozen
 from torque.game.render.draw import (
     draw_distance_markers,
     draw_fuel_boxes,
@@ -59,7 +59,6 @@ class RunScene(Scene):
         self.seed = seed
         self.challenge = challenge if challenge is not None and challenge.seed == seed else None
         self.ghost: ReplayDriver | None = None
-        self._ghost_layer: pygame.Surface | None = None
         self.modal: TextPrompt | None = None
         self.toast: tuple[str, theme.Color, float] | None = None
         display = ctx.config.display
@@ -67,7 +66,7 @@ class RunScene(Scene):
         self.backdrop = Backdrop(size, seed)
         self.camera = Camera((0, 0, *size), display.pixels_per_metre)
         self._manual = False
-        self._results_bg: pygame.Surface | None = None
+        self._results_bg: Frozen | None = None
         retry, share, build = results_buttons(results_card(size))
         self.result_buttons = [
             Button(retry, "Retry", self._start, hotkey_hint="R", primary=True),
@@ -196,19 +195,19 @@ class RunScene(Scene):
                 self.sounds.new_best()
         self.sounds.update(dt)
 
-    def draw(self, surface: pygame.Surface) -> None:
+    def draw(self, canvas: Canvas) -> None:
         fonts = self.ctx.fonts
         result = self.session.result
         if result is not None and self._results_bg is not None:
-            surface.blit(self._results_bg, (0, 0))
+            canvas.draw_frozen(self._results_bg)
         else:
-            self._draw_world(surface)
+            self._draw_world(canvas)
             if result is not None:
-                self._results_bg = frozen_backdrop(surface)
-                surface.blit(self._results_bg, (0, 0))
+                self._results_bg = frozen_backdrop(canvas)
+                canvas.draw_frozen(self._results_bg)
         rival = self._rival()
         draw_hud(
-            surface,
+            canvas,
             fonts,
             self.session,
             self.best_m,
@@ -217,10 +216,10 @@ class RunScene(Scene):
             speed=self.ctx.prefs.speed,
         )
         if result is None:
-            draw_zone_banner(surface, fonts, self.zone, self.zone_age)
+            draw_zone_banner(canvas, fonts, self.zone, self.zone_age)
         if result is not None:
             draw_results(
-                surface,
+                canvas,
                 fonts,
                 result,
                 new_best=self.new_best,
@@ -229,40 +228,35 @@ class RunScene(Scene):
                 rival=rival,
             )
         if self.toast is not None:
-            draw_toast(surface, fonts, self.toast[0], self.toast[1])
+            draw_toast(canvas, fonts, self.toast[0], self.toast[1])
         if self.modal is not None:
-            self.modal.draw(surface, fonts)
+            self.modal.draw(canvas, fonts)
 
-    def _draw_world(self, surface: pygame.Surface) -> None:
+    def _draw_world(self, canvas: Canvas) -> None:
         terrain = self.session.terrain
-        self.backdrop.draw(surface, self.camera, *scenery_at(terrain.generator, self.camera.cx))
-        draw_terrain(surface, self.camera, terrain)
-        draw_zone_signs(surface, self.camera, terrain, self.ctx.fonts)
+        self.backdrop.draw(canvas, self.camera, *scenery_at(terrain.generator, self.camera.cx))
+        draw_terrain(canvas, self.camera, terrain)
+        draw_zone_signs(canvas, self.camera, terrain, self.ctx.fonts)
         draw_distance_markers(
-            surface, self.camera, terrain, self.ctx.fonts, self.start_x, best_m=self.best_m
+            canvas, self.camera, terrain, self.ctx.fonts, self.start_x, best_m=self.best_m
         )
-        draw_fuel_boxes(surface, self.camera, self.session.fuel)
+        draw_fuel_boxes(canvas, self.camera, self.session.fuel)
         if self.ghost is not None and self.ghost_poses is not None:
             with self.ghost_poses.blended(self.stepper.alpha):
-                self._draw_ghost(surface)
+                self._draw_ghost(canvas)
         with self.poses.blended(self.stepper.alpha):
-            draw_vehicle(surface, self.camera, self.session.vehicle, terrain.generator.height)
-        surface.blit(prims.vignette(surface.get_size()), (0, 0))
+            draw_vehicle(canvas, self.camera, self.session.vehicle, terrain.generator.height)
+        canvas.vignette()
 
-    def _draw_ghost(self, surface: pygame.Surface) -> None:
+    def _draw_ghost(self, canvas: Canvas) -> None:
         assert self.ghost is not None and self.challenge is not None
-        if self._ghost_layer is None or self._ghost_layer.get_size() != surface.get_size():
-            self._ghost_layer = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
-        layer = self._ghost_layer
-        layer.fill((0, 0, 0, 0))
         vehicle = self.ghost.session.vehicle
-        draw_vehicle(layer, self.camera, vehicle)
-        layer.set_alpha(_GHOST_ALPHA)
-        surface.blit(layer, (0, 0))
+        with canvas.group(_GHOST_ALPHA) as layer:
+            draw_vehicle(layer, self.camera, vehicle)
         x, y = vehicle.position
         sx, sy = self.camera.world_to_screen(x, y + 1.2)
         name = self.challenge.nickname or "ghost"
-        draw_pill(surface, self.ctx.fonts.label, name, (sx, sy), theme.PANEL, alpha=150)
+        draw_pill(canvas, self.ctx.fonts.label, name, (sx, sy), theme.PANEL, alpha=150)
 
     def _rival(self) -> Rival | None:
         if self.challenge is None:

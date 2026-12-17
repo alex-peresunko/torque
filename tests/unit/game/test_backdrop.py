@@ -14,6 +14,7 @@ from torque.game.render.backdrop import (
     tree_sprite,
 )
 from torque.game.render.camera import Camera
+from torque.game.render.canvas import SurfaceCanvas
 from torque.game.render.draw import _GRASS_M, _cap_edge
 from torque.game.ui import theme
 from torque.physics.terrain import TerrainGenerator
@@ -67,7 +68,7 @@ def test_backdrop_draws_every_scenery() -> None:
     camera = Camera((0, 0, 640, 360), 60.0, center=(120.0, 2.0))
     backdrop.update(0.5)
     for scenery in SCENERY.values():
-        backdrop.draw(surface, camera, scenery, theme.MEADOW_SCENERY)
+        backdrop.draw(SurfaceCanvas(surface), camera, scenery, theme.MEADOW_SCENERY)
     assert surface.get_at((10, 10)) != surface.get_at((10, 350))
 
 

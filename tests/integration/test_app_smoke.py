@@ -30,7 +30,7 @@ def key(k: int, mod: int = 0) -> pygame.event.Event:
 def frame(app: App, n: int = 1) -> None:
     for _ in range(n):
         app.scene.update(1 / 60)
-        app.scene.draw(app.screen)
+        app.scene.draw(app.canvas)
 
 
 def test_build_edit_run_and_back(app: App) -> None:
@@ -199,7 +199,7 @@ def test_debris_flung_far_away_does_not_crash_drawing(app: App) -> None:
     wheel = next(iter(vehicle.wheels.values()))
     vehicle._detach(wheel)
     wheel.body.position = (-50_000.0, 20_000.0)
-    run.draw(app.screen)  # used to raise OverflowError in gfxdraw
+    run.draw(app.canvas)  # used to raise OverflowError in gfxdraw
 
 
 def test_fast_forward_keeps_the_same_physics(app: App) -> None:
@@ -214,7 +214,7 @@ def test_fast_forward_keeps_the_same_physics(app: App) -> None:
         while run.session.result is None and frames < 20_000:
             run.update(1 / 60)
             frames += 1
-        run.draw(app.screen)
+        run.draw(app.canvas)
         result = run.session.result
         assert result is not None
         app.open_build()

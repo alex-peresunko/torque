@@ -17,6 +17,7 @@ from torque.domain.persistence import (
 from torque.domain.sharing import Challenge
 from torque.game.audio import synth
 from torque.game.audio.mixer import Audio
+from torque.game.render.canvas import Canvas, SurfaceCanvas
 from torque.game.scenes.base import GameContext, Scene
 from torque.game.scenes.build_scene import BuildScene
 from torque.game.scenes.run_scene import RunScene
@@ -51,6 +52,14 @@ class App:
         self.build_scene = BuildScene(self.ctx, self, first)
         self.scene: Scene = self.build_scene
         self.running = False
+        self._canvas: SurfaceCanvas | None = None
+
+    @property
+    def canvas(self) -> Canvas:
+        """What the scenes draw on this frame."""
+        if self._canvas is None or self._canvas.surface is not self.screen:
+            self._canvas = SurfaceCanvas(self.screen)
+        return self._canvas
 
     # ---- Navigator -----------------------------------------------------------------------
 
@@ -99,7 +108,7 @@ class App:
                     else:
                         self.scene.handle_event(event)
                 self.scene.update(dt)
-                self.scene.draw(self.screen)
+                self.scene.draw(self.canvas)
                 pygame.display.flip()
                 frames += 1
                 if max_frames is not None and frames >= max_frames:

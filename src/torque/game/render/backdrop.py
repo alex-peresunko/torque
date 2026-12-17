@@ -22,6 +22,7 @@ import pygame
 
 from torque.game.render import prims
 from torque.game.render.camera import Camera
+from torque.game.render.canvas import Canvas
 from torque.game.ui import theme
 from torque.physics.terrain import TerrainGenerator, ZoneKind
 
@@ -317,26 +318,26 @@ class Backdrop:
 
     def draw(
         self,
-        surface: pygame.Surface,
+        canvas: Canvas,
         camera: Camera,
         scenery: theme.Scenery = theme.MEADOW_SCENERY,
         previous: theme.Scenery | None = None,
     ) -> None:
         """Paint the whole background. ``previous`` is the scenery being faded out, if any:
         trees switch to the new flora one by one rather than all at once."""
-        surface.blit(self.sky, (0, 0))
+        canvas.image(self.sky, (0, 0))
         cam_px = camera.cx * camera.ppm
         rise = camera.cy * camera.ppm
         for streak in self.streaks:
             x = (streak.x - cam_px * streak.parallax + self.time * streak.speed) % self._band
-            surface.blit(streak.image, (round(x - 300), round(streak.y + rise * 0.01)))
-        self._draw_mountains(surface, cam_px, rise, scenery)
+            canvas.image(streak.image, (round(x - 300), round(streak.y + rise * 0.01)))
+        self._draw_mountains(canvas, cam_px, rise, scenery)
         for cloud in self.clouds:
             x = (cloud.x - cam_px * cloud.parallax + self.time * cloud.speed) % self._band - 300
-            surface.blit(cloud.image, (round(x), round(cloud.y + rise * cloud.parallax * 0.5)))
+            canvas.image(cloud.image, (round(x), round(cloud.y + rise * cloud.parallax * 0.5)))
         previous = previous or scenery
         for layer, phases in zip(_LAYERS, self._phases, strict=True):
-            self._draw_hills(surface, camera, layer, phases, scenery=scenery, previous=previous)
+            self._draw_hills(canvas, camera, layer, phases, scenery=scenery, previous=previous)
 
     # ---- mountains ---------------------------------------------------------------------
 
@@ -351,7 +352,7 @@ class Backdrop:
         return amp * ridge
 
     def _draw_mountains(
-        self, surface: pygame.Surface, cam_px: float, rise: float, scenery: theme.Scenery
+        self, canvas: Canvas, cam_px: float, rise: float, scenery: theme.Scenery
     ) -> None:
         w, h = self.size
         parallax = 0.05
@@ -363,9 +364,7 @@ class Backdrop:
         heights = [self._mountain_height(u, amp, mesa) for u in us]
         ridge = [(u - offset, base - hh) for u, hh in zip(us, heights, strict=True)]
         bottom = h + 2
-        prims.polygon(
-            surface, [(ridge[0][0], bottom), *ridge, (ridge[-1][0], bottom)], scenery.mountain
-        )
+        canvas.polygon([(ridge[0][0], bottom), *ridge, (ridge[-1][0], bottom)], scenery.mountain)
 
         # snow caps: the part of every peak above the snowline, with a ragged lower edge
         if scenery.snowline > 0.02:
@@ -376,10 +375,10 @@ class Backdrop:
                     jag = 7 * math.sin((sx + offset) * 0.09) + 5 * math.sin((sx + offset) * 0.23)
                     run.append((sx, top, max(top, base - line_h + jag)))
                 elif run:
-                    self._snow(surface, run, scenery.snow)
+                    self._snow(canvas, run, scenery.snow)
                     run = []
             if run:
-                self._snow(surface, run, scenery.snow)
+                self._snow(canvas, run, scenery.snow)
 
         # the shadowed (left-facing) side of every main peak
         p0, _ = self._mountain_phase
@@ -400,12 +399,12 @@ class Backdrop:
                 pts.append((px, base - self._mountain_height(px + offset, amp, mesa)))
             crease = peak_x + (peak_x - valley_x) * 0.35
             pts.append((crease, bottom))
-            prims.polygon(surface, pts, shadow)
+            canvas.polygon(pts, shadow)
 
         band = round(amp * 0.8)
-        surface.blit(haze_band(w, band, 170), (0, round(base - band * 0.5)))
+        canvas.image(haze_band(w, band, 170), (0, round(base - band * 0.5)))
         fill = theme.lerp_color(scenery.mountain, theme.HAZE, 170 / 255)
-        pygame.draw.rect(surface, fill, (0, round(base + band * 0.5) - 1, w, max(0, h - base)))
+        canvas.fill_rect(pygame.Rect(0, round(base + band * 0.5) - 1, w, max(0, h - base)), fill)
 
     def _mountain_tips(self, offset: float, width: int) -> list[float]:
         """Layer-space positions of the sharp tips of both ridge octaves near the view."""
@@ -418,14 +417,12 @@ class Backdrop:
         return tips
 
     @staticmethod
-    def _snow(
-        surface: pygame.Surface, run: list[tuple[float, float, float]], color: theme.Color
-    ) -> None:
+    def _snow(canvas: Canvas, run: list[tuple[float, float, float]], color: theme.Color) -> None:
         if len(run) < 2:
             return
         top = [(x, t) for x, t, _ in run]
         bottom = [(x, b) for x, _, b in reversed(run)]
-        prims.polygon(surface, [*top, *bottom], color)
+        canvas.polygon([*top, *bottom], color)
 
     # ---- hills -------------------------------------------------------------------------
 
@@ -444,7 +441,7 @@ class Backdrop:
 
     def _draw_hills(
         self,
-        surface: pygame.Surface,
+        canvas: Canvas,
         camera: Camera,
         layer: _HillLayer,
         phases: list[float],
@@ -461,11 +458,11 @@ class Backdrop:
             (u - offset_x, base - self._hill_height(u, layer, phases, scenery.mesa))
             for u in anchored_columns(offset_x, w)
         ]
-        prims.polygon(surface, [(ridge[0][0], h + 2), *ridge, (ridge[-1][0], h + 2)], color)
-        self._draw_hill_light(surface, ridge, color, scenery.mesa, layer.depth)
+        canvas.polygon([(ridge[0][0], h + 2), *ridge, (ridge[-1][0], h + 2)], color)
+        self._draw_hill_light(canvas, ridge, color, scenery.mesa, layer.depth)
         if layer.tree_px:
             self._draw_trees(
-                surface,
+                canvas,
                 layer,
                 phases,
                 offset_x=offset_x,
@@ -476,18 +473,17 @@ class Backdrop:
             )
         band = round(layer.amplitude_px * 2.2)
         alpha = (150, 110, 60)[layer.depth]
-        surface.blit(haze_band(w, band, alpha), (0, round(base + layer.amplitude_px * 0.2)))
+        canvas.image(haze_band(w, band, alpha), (0, round(base + layer.amplitude_px * 0.2)))
         fill_top = round(base + layer.amplitude_px * 0.2 + band)
         if fill_top < h:
-            pygame.draw.rect(
-                surface,
+            canvas.fill_rect(
+                pygame.Rect(0, fill_top - 1, w, h - fill_top + 1),
                 theme.lerp_color(color, theme.HAZE, alpha / 255),
-                (0, fill_top - 1, w, h - fill_top + 1),
             )
 
     @staticmethod
     def _draw_hill_light(
-        surface: pygame.Surface,
+        canvas: Canvas,
         ridge: Sequence[tuple[float, float]],
         color: theme.Color,
         mesa: float,
@@ -503,11 +499,11 @@ class Backdrop:
                 continue
             tone = lit if slope > 0 else dark
             t = min(1.0, abs(slope) * 2.5) * thick
-            prims.polygon(surface, [a, b, (b[0], b[1] + t), (a[0], a[1] + t)], tone)
+            canvas.polygon([a, b, (b[0], b[1] + t), (a[0], a[1] + t)], tone)
 
     def _draw_trees(
         self,
-        surface: pygame.Surface,
+        canvas: Canvas,
         layer: _HillLayer,
         phases: list[float],
         *,
@@ -542,7 +538,7 @@ class Backdrop:
             if height < 6:
                 continue
             sprite = tree_sprite(flora, height, foliage, trunk)
-            surface.blit(sprite, sprite.get_rect(midbottom=(round(sx), round(ground + 3))))
+            canvas.image(sprite, (round(sx), round(ground + 3)), anchor="midbottom")
 
 
 def _paint_sky(size: tuple[int, int]) -> pygame.Surface:
