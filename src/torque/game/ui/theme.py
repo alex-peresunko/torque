@@ -39,7 +39,6 @@ HAZE: Color = (214, 226, 228)
 """Aerial-perspective haze that far scenery fades into near the horizon."""
 CLOUD_LIGHT: Color = (255, 255, 255)
 CLOUD_STREAK: Color = (236, 242, 250)
-BIRD: Color = (52, 66, 92)
 
 
 class Flora(StrEnum):

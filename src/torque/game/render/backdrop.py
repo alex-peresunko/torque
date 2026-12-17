@@ -31,6 +31,11 @@ _SUN_AT = (0.8, 0.2)
 _PEAK_PX = 520.0
 """Distance between the main mountain peaks."""
 _MOUNTAIN_K = math.pi / _PEAK_PX
+_CLOUD_PARALLAX = 0.04
+_CLOUD_DRIFT = 6.0
+_STREAK_PARALLAX = 0.015
+_STREAK_DRIFT = 2.0
+"""Every cloud shares one depth and drift, so the sky moves as a single layer."""
 
 
 def hash01(i: int, salt: int = 0) -> float:
@@ -232,6 +237,22 @@ def _make_streak(rng: random.Random) -> pygame.Surface:
 # ---- layers ---------------------------------------------------------------------------------
 
 
+def anchored_columns(offset: float, width: int, extra: Sequence[float] = ()) -> list[float]:
+    """Layer-space sample positions covering the screen for a layer scrolled by ``offset``.
+
+    Samples sit on a fixed grid in layer space (plus any ``extra`` positions, such as peak
+    tips), never on fixed screen columns: the ridge then slides as one rigid shape instead
+    of being re-sampled, which would make peaks wobble as the camera moves.
+    """
+    first = math.floor(offset / _STEP_PX) - 1
+    last = math.ceil((offset + width) / _STEP_PX) + 1
+    us: list[float] = [float(k * _STEP_PX) for k in range(first, last + 1)]
+    lo, hi = us[0], us[-1]
+    us += [u for u in extra if lo < u < hi]
+    us.sort()
+    return us
+
+
 @dataclass(frozen=True)
 class _HillLayer:
     depth: int  # 0 = far, 2 = near
@@ -259,15 +280,6 @@ class _Cloud:
     speed: float  # px per second drift
 
 
-@dataclass
-class _Bird:
-    x: float
-    y: float
-    speed: float
-    phase: float
-    size: float
-
-
 class Backdrop:
     def __init__(self, size: tuple[int, int], seed: int = 0) -> None:
         self.size = size
@@ -280,8 +292,8 @@ class Backdrop:
                 _make_streak(rng),
                 rng.uniform(0, self._band),
                 rng.uniform(h * 0.04, h * 0.2),
-                0.01,
-                rng.uniform(1.5, 3),
+                _STREAK_PARALLAX,
+                _STREAK_DRIFT,
             )
             for _ in range(4)
         ]
@@ -290,22 +302,12 @@ class Backdrop:
                 _make_cloud(rng, rng.uniform(0.5, 1.1)),
                 rng.uniform(0, self._band),
                 rng.uniform(h * 0.06, h * 0.34),
-                rng.uniform(0.02, 0.06),
-                rng.uniform(4, 10),
+                _CLOUD_PARALLAX,
+                _CLOUD_DRIFT,
             )
             for _ in range(6)
         ]
-        self.clouds.sort(key=lambda c: c.parallax)
-        self.birds = [
-            _Bird(
-                rng.uniform(0, self._band),
-                rng.uniform(h * 0.12, h * 0.3),
-                rng.uniform(14, 26),
-                rng.uniform(0, math.tau),
-                rng.uniform(4, 7),
-            )
-            for _ in range(3)
-        ]
+        self.clouds.sort(key=lambda c: c.image.get_width())  # small (far-looking) ones behind
         self._mountain_phase = (rng.uniform(0, math.tau), rng.uniform(0, math.tau))
         self._phases = [[rng.uniform(0, math.tau) for _ in range(3)] for _ in _LAYERS]
         self.time = 0.0
@@ -332,7 +334,6 @@ class Backdrop:
         for cloud in self.clouds:
             x = (cloud.x - cam_px * cloud.parallax + self.time * cloud.speed) % self._band - 300
             surface.blit(cloud.image, (round(x), round(cloud.y + rise * cloud.parallax * 0.5)))
-        self._draw_birds(surface, cam_px)
         previous = previous or scenery
         for layer, phases in zip(_LAYERS, self._phases, strict=True):
             self._draw_hills(surface, camera, layer, phases, scenery=scenery, previous=previous)
@@ -358,9 +359,9 @@ class Backdrop:
         base = h * 0.6 + rise * parallax * 0.5
         amp = h * 0.3
         mesa = scenery.mesa
-        cols = range(-_STEP_PX, w + 2 * _STEP_PX, _STEP_PX)
-        heights = [self._mountain_height(sx + offset, amp, mesa) for sx in cols]
-        ridge = [(sx, base - hh) for sx, hh in zip(cols, heights, strict=True)]
+        us = anchored_columns(offset, w, self._mountain_tips(offset, w))
+        heights = [self._mountain_height(u, amp, mesa) for u in us]
+        ridge = [(u - offset, base - hh) for u, hh in zip(us, heights, strict=True)]
         bottom = h + 2
         prims.polygon(
             surface, [(ridge[0][0], bottom), *ridge, (ridge[-1][0], bottom)], scenery.mountain
@@ -406,6 +407,16 @@ class Backdrop:
         fill = theme.lerp_color(scenery.mountain, theme.HAZE, 170 / 255)
         pygame.draw.rect(surface, fill, (0, round(base + band * 0.5) - 1, w, max(0, h - base)))
 
+    def _mountain_tips(self, offset: float, width: int) -> list[float]:
+        """Layer-space positions of the sharp tips of both ridge octaves near the view."""
+        p0, p1 = self._mountain_phase
+        tips: list[float] = []
+        for k, phase in ((_MOUNTAIN_K, p0), (_MOUNTAIN_K * 2.3, p1)):
+            n0 = math.floor(((offset - _STEP_PX) * k + phase) / math.pi)
+            n1 = math.ceil(((offset + width + _STEP_PX) * k + phase) / math.pi)
+            tips += [(n * math.pi - phase) / k for n in range(n0, n1 + 1)]
+        return tips
+
     @staticmethod
     def _snow(
         surface: pygame.Surface, run: list[tuple[float, float, float]], color: theme.Color
@@ -415,28 +426,6 @@ class Backdrop:
         top = [(x, t) for x, t, _ in run]
         bottom = [(x, b) for x, _, b in reversed(run)]
         prims.polygon(surface, [*top, *bottom], color)
-
-    # ---- birds -------------------------------------------------------------------------
-
-    def _draw_birds(self, surface: pygame.Surface, cam_px: float) -> None:
-        for bird in self.birds:
-            x = (bird.x + self.time * bird.speed - cam_px * 0.08) % self._band - 300
-            y = bird.y + math.sin(self.time * 0.7 + bird.phase) * 6
-            flap = math.sin(self.time * 9 + bird.phase)
-            s = bird.size
-            wing_y = y - flap * s * 0.6
-            prims.polyline(
-                surface,
-                [(x - s, wing_y), (x - s * 0.35, y - s * 0.1), (x, y + s * 0.15)],
-                2,
-                theme.BIRD,
-            )
-            prims.polyline(
-                surface,
-                [(x, y + s * 0.15), (x + s * 0.35, y - s * 0.1), (x + s, wing_y)],
-                2,
-                theme.BIRD,
-            )
 
     # ---- hills -------------------------------------------------------------------------
 
@@ -468,10 +457,9 @@ class Backdrop:
         offset_x = camera.cx * camera.ppm * layer.parallax
         # follow the camera vertically a little, so climbing reveals more sky
         base = h * layer.base + camera.cy * camera.ppm * layer.parallax * 0.5
-        cols = range(-_STEP_PX, w + 2 * _STEP_PX, _STEP_PX)
         ridge = [
-            (sx, base - self._hill_height(sx + offset_x, layer, phases, scenery.mesa))
-            for sx in cols
+            (u - offset_x, base - self._hill_height(u, layer, phases, scenery.mesa))
+            for u in anchored_columns(offset_x, w)
         ]
         prims.polygon(surface, [(ridge[0][0], h + 2), *ridge, (ridge[-1][0], h + 2)], color)
         self._draw_hill_light(surface, ridge, color, scenery.mesa, layer.depth)

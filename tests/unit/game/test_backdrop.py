@@ -6,7 +6,13 @@ import pygame
 import pytest
 
 from torque.config import TerrainConfig
-from torque.game.render.backdrop import SCENERY, Backdrop, scenery_at, tree_sprite
+from torque.game.render.backdrop import (
+    SCENERY,
+    Backdrop,
+    anchored_columns,
+    scenery_at,
+    tree_sprite,
+)
 from torque.game.render.camera import Camera
 from torque.game.render.draw import _GRASS_M, _cap_edge
 from torque.game.ui import theme
@@ -71,3 +77,14 @@ def test_grass_cap_hangs_in_lobes_below_the_surface() -> None:
     assert min(depths) == pytest.approx(_GRASS_M, abs=1e-6)
     assert max(depths) > _GRASS_M * 1.2
     assert edge[0][0] == 0.0 and edge[-1][0] == 2.0
+
+
+def test_ridge_samples_move_rigidly_with_the_layer() -> None:
+    a = anchored_columns(100.0, 640)
+    b = anchored_columns(103.5, 640)
+    shared = set(a) & set(b)
+    assert len(shared) > len(a) - 3  # the same layer-space points, just scrolled
+    assert a[0] - 100.0 <= 0 and a[-1] - 100.0 >= 640
+    tips = anchored_columns(0.0, 640, extra=(123.4, 5_000.0))
+    assert 123.4 in tips and 5_000.0 not in tips
+    assert tips == sorted(tips)

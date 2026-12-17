@@ -79,6 +79,11 @@ class FixedStepper:
         self._acc = min(self._acc, self.dt)
         return steps
 
+    @property
+    def alpha(self) -> float:
+        """How far the wall clock is past the last step, as a fraction of a step."""
+        return max(0.0, min(1.0, self._acc / self.dt))
+
 
 class RunSession:
     def __init__(

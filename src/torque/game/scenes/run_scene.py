@@ -32,6 +32,7 @@ from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.ui import theme
 from torque.game.ui.clipboard import copy_text
 from torque.game.ui.widgets import Button, TextPrompt, draw_pill
+from torque.physics.interpolation import PoseHistory
 from torque.physics.replay import ReplayDriver
 from torque.physics.session import FixedStepper, InvalidDesignError, RunSession, ThrottleMode
 
@@ -102,6 +103,10 @@ class RunScene(Scene):
             except InvalidDesignError:
                 self.ghost = None  # their vehicle is not valid in this version: race the number
         self.stepper = FixedStepper(cfg.physics.dt, cfg.physics.max_substeps)
+        self.poses = PoseHistory(self.session.world.space)
+        self.ghost_poses = (
+            PoseHistory(self.ghost.session.world.space) if self.ghost is not None else None
+        )
         x, y = self.session.vehicle.position
         self.camera.cx, self.camera.cy = x + _LOOK_AHEAD_M, y
         self.start_x = x
@@ -156,12 +161,17 @@ class RunScene(Scene):
         if self.modal is not None:
             return  # the run is over while the nickname prompt is open; nothing to simulate
         speed = self.ctx.prefs.speed
-        for _ in range(self.stepper.consume(dt, speed)):
+        steps = self.stepper.consume(dt, speed)
+        for i in range(steps):
+            if i == steps - 1:  # frames are drawn between the last two steps
+                self.poses.snapshot()
+                if self.ghost_poses is not None:
+                    self.ghost_poses.snapshot()
             self.session.step()
             if self.ghost is not None and not self.session.is_over:
                 self.ghost.step()
 
-        x, y = self.session.vehicle.position
+        x, y = self.poses.position(self.session.vehicle.core.body, self.stepper.alpha)
         # the camera eases over simulated time, so it keeps up when fast-forwarding
         self.camera.follow(
             (x + _LOOK_AHEAD_M, y + 0.5), dt * speed, velocity=self.session.vehicle.velocity
@@ -232,9 +242,11 @@ class RunScene(Scene):
             surface, self.camera, terrain, self.ctx.fonts, self.start_x, best_m=self.best_m
         )
         draw_fuel_boxes(surface, self.camera, self.session.fuel)
-        if self.ghost is not None:
-            self._draw_ghost(surface)
-        draw_vehicle(surface, self.camera, self.session.vehicle, terrain.generator.height)
+        if self.ghost is not None and self.ghost_poses is not None:
+            with self.ghost_poses.blended(self.stepper.alpha):
+                self._draw_ghost(surface)
+        with self.poses.blended(self.stepper.alpha):
+            draw_vehicle(surface, self.camera, self.session.vehicle, terrain.generator.height)
         surface.blit(prims.vignette(surface.get_size()), (0, 0))
 
     def _draw_ghost(self, surface: pygame.Surface) -> None:
