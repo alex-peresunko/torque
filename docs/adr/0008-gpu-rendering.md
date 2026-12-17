@@ -22,8 +22,10 @@ softens every edge.
     resolution (2x on Retina), then resolved to the screen.
 - The window is opened with high-DPI support and vsync. The SDL swap interval is set
   through pygame's own bundled SDL library, since pygame-ce exposes no call for it on
-  `pygame.Window`. Frames are paced by the display: 120 Hz screens get 120 fps, which is
-  exactly one physics step per frame (ADR 0004).
+  `pygame.Window`. The game runs at 60 fps on every screen (enough, even on 120 Hz
+  ones): a 60 fps timer holds each frame and the vsynced swap lands it on a refresh, so
+  every frame takes exactly two 120 Hz physics steps (ADR 0004). Measured on a 120 Hz
+  MacBook: 862 of 870 frames even, against 16 to 22 ms uneven frames before.
 - **`SurfaceCanvas`** keeps the original pygame drawing code. It is used by the tests and
   CI (no GPU there), with `--software`, and automatically when an OpenGL 3.3 context
   cannot be created (old drivers, remote desktops, virtual machines).

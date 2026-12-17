@@ -442,15 +442,15 @@ class GLCanvas(Canvas):
         anchor: Anchor = "topleft",
         size: tuple[float, float] | None = None,
         alpha: int | None = None,
+        tint: theme.Color | None = None,
     ) -> None:
         if alpha is None:
             own = image.get_alpha()
             alpha = 255 if own is None else own
         dest = size if size is not None else image.get_size()
         x, y = anchored(dest, pos, anchor)
-        self._textured(
-            self.store.image(image), (x, y, x + dest[0], y + dest[1]), (255, 255, 255, alpha)
-        )
+        r, g, b = tint or (255, 255, 255)
+        self._textured(self.store.image(image), (x, y, x + dest[0], y + dest[1]), (r, g, b, alpha))
 
     def text(
         self,

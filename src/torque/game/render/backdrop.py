@@ -109,20 +109,29 @@ _K = 3
 """Supersampling factor for cached sprites."""
 
 
-@lru_cache(maxsize=512)
-def tree_sprite(
-    flora: theme.Flora, height: int, color: theme.Color, trunk: theme.Color
-) -> pygame.Surface:
-    """A two-tone tree, cactus or shrub, ``height`` px tall, its base at bottom centre."""
+_LIT: theme.Color = (255, 255, 255)
+_MID: theme.Color = (220, 220, 220)
+_DARK: theme.Color = (186, 186, 186)
+"""Grey levels of a tree sprite's foliage; drawing it tinted gives it its colour."""
+
+
+@lru_cache(maxsize=128)
+def tree_sprite(flora: theme.Flora, height: int) -> tuple[pygame.Surface, pygame.Surface]:
+    """A tree, cactus or shrub ``height`` px tall, its base at the bottom centre.
+
+    Returns grey masks ``(foliage, trunk)`` to draw tinted with their colours: the sprites
+    stay the same while a zone's colours fade into the next one, so nothing is redrawn
+    mid-run (building ~300 coloured sprites during a fade dropped frames).
+    """
     w, h = max(4, round(height * 0.8)), max(6, height)
-    big = pygame.Surface((w * _K, h * _K), pygame.SRCALPHA)
     bw, bh = w * _K, h * _K
+    big = pygame.Surface((bw, bh), pygame.SRCALPHA)
+    wood = pygame.Surface((bw, bh), pygame.SRCALPHA)
     cx = bw / 2
-    lit = theme.shade(color, 1.16)
-    dark = theme.shade(color, 0.84)
+    lit, color, dark, trunk = _LIT, _MID, _DARK, _LIT
     match flora:
         case theme.Flora.PINES:
-            pygame.draw.rect(big, trunk, (cx - bw * 0.05, bh * 0.8, bw * 0.1, bh * 0.2))
+            pygame.draw.rect(wood, trunk, (cx - bw * 0.05, bh * 0.8, bw * 0.1, bh * 0.2))
             tiers = ((0.0, 0.45, 0.30), (0.22, 0.66, 0.40), (0.44, 0.86, 0.50))
             for top, bottom, half in tiers:
                 pts = [(cx, bh * top), (cx + bw * half, bh * bottom), (cx - bw * half, bh * bottom)]
@@ -132,7 +141,7 @@ def tree_sprite(
                 )
         case theme.Flora.BROADLEAF:
             pygame.draw.polygon(
-                big,
+                wood,
                 trunk,
                 [
                     (cx - bw * 0.06, bh),
@@ -180,7 +189,10 @@ def tree_sprite(
         case theme.Flora.BARE:
             pygame.draw.ellipse(big, dark, (bw * 0.1, bh * 0.62, bw * 0.8, bh * 0.4))
             pygame.draw.ellipse(big, lit, (bw * 0.36, bh * 0.64, bw * 0.4, bh * 0.22))
-    return pygame.transform.smoothscale(big, (w, h))
+    return (
+        pygame.transform.smoothscale(big, (w, h)),
+        pygame.transform.smoothscale(wood, (w, h)),
+    )
 
 
 @lru_cache(maxsize=16)
@@ -567,6 +579,7 @@ class Backdrop:
         foliage = theme.lerp_color(scenery.foliage, hill, layer.tree_mix)
         foliage = theme.lerp_color(foliage, theme.HAZE, 0.15 * (2 - layer.depth))
         trunk = theme.lerp_color(scenery.trunk, hill, layer.tree_mix)
+        lit = theme.shade(foliage, 1.16)
         first = math.floor(offset_x / cell)
         salt = 31 + layer.depth
         for i in range(first, first + int(w / cell) + 3):
@@ -587,9 +600,11 @@ class Backdrop:
             if height < 6:
                 continue
             k = canvas.scale
-            sprite = tree_sprite(flora, round(height * k), foliage, trunk)
-            w, h = sprite.get_size()
-            canvas.image(sprite, (sx, ground + 3), anchor="midbottom", size=(w / k, h / k))
+            leaves, wood = tree_sprite(flora, round(height * k))
+            box = (leaves.get_width() / k, leaves.get_height() / k)
+            at = (sx, ground + 3)
+            canvas.image(wood, at, anchor="midbottom", size=box, tint=trunk)
+            canvas.image(leaves, at, anchor="midbottom", size=box, tint=lit)
 
 
 def _paint_sky(size: tuple[int, int], scale: float = 1.0) -> pygame.Surface:

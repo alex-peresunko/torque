@@ -4,7 +4,12 @@ import pygame
 import pytest
 
 from torque.config import DisplayConfig
-from torque.game.display import FramePacer, SoftwareDisplay, is_sdl_library, open_display
+from torque.game.display import (
+    FramePacer,
+    SoftwareDisplay,
+    is_sdl_library,
+    open_display,
+)
 
 
 def test_vsync_jitter_is_smoothed_to_the_refresh_period() -> None:

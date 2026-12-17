@@ -53,13 +53,15 @@ def test_scenery_fades_across_a_zone_boundary() -> None:
 
 
 @pytest.mark.parametrize("flora", list(theme.Flora))
-def test_tree_sprites_are_cached_and_sized(flora: theme.Flora) -> None:
-    a = tree_sprite(flora, 30, (60, 120, 80), (90, 70, 50))
-    assert a is tree_sprite(flora, 30, (60, 120, 80), (90, 70, 50))
-    assert a.get_height() == 30
-    w, h = a.get_size()
-    assert a.get_at((0, 0)).a == 0  # transparent corner
-    assert any(a.get_at((x, h - 2)).a > 0 for x in range(w))  # stands on its base
+def test_tree_sprites_are_cached_grey_masks(flora: theme.Flora) -> None:
+    leaves, wood = tree_sprite(flora, 30)
+    assert (leaves, wood) == tree_sprite(flora, 30)
+    assert leaves.get_height() == 30 and wood.get_size() == leaves.get_size()
+    w, h = leaves.get_size()
+    assert leaves.get_at((0, 0)).a == 0  # transparent corner
+    inked = [leaves.get_at((x, y)) for x in range(w) for y in range(h)]
+    assert any(c.a > 200 for c in inked)
+    assert all(c.r == c.g == c.b for c in inked if c.a == 255)  # grey: tinted when drawn
 
 
 def test_backdrop_draws_every_scenery() -> None:

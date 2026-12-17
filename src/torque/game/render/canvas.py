@@ -11,6 +11,7 @@ backend uploads each surface once. Draw changing content as shapes, or into a :m
 from __future__ import annotations
 
 import math
+import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -211,9 +212,10 @@ class Canvas(ABC):
         anchor: Anchor = "topleft",
         size: tuple[float, float] | None = None,
         alpha: int | None = None,
+        tint: theme.Color | None = None,
     ) -> None:
         """Draw ``image`` (stretched to ``size`` logical px if given) with ``anchor`` at
-        ``pos``. ``alpha`` overrides the surface's own alpha."""
+        ``pos``. ``alpha`` overrides the surface's own alpha; ``tint`` multiplies its colour."""
 
     @abstractmethod
     def text(
@@ -245,6 +247,24 @@ class Canvas(ABC):
 
     @abstractmethod
     def draw_frozen(self, frozen: Frozen) -> None: ...
+
+
+_TINTED: weakref.WeakKeyDictionary[pygame.Surface, dict[theme.Color, pygame.Surface]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _tinted(image: pygame.Surface, tint: theme.Color) -> pygame.Surface:
+    """``image`` with its colour multiplied by ``tint``, cached per image and tint."""
+    tints = _TINTED.setdefault(image, {})
+    found = tints.get(tint)
+    if found is None:
+        found = image.copy()
+        found.fill((*tint, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        if len(tints) > 64:
+            tints.clear()
+        tints[tint] = found
+    return found
 
 
 class _FrozenSurface(Frozen):
@@ -355,7 +375,10 @@ class SurfaceCanvas(Canvas):
         anchor: Anchor = "topleft",
         size: tuple[float, float] | None = None,
         alpha: int | None = None,
+        tint: theme.Color | None = None,
     ) -> None:
+        if tint is not None:
+            image = _tinted(image, tint)
         if size is not None and (round(size[0]), round(size[1])) != image.get_size():
             image = pygame.transform.smoothscale(image, (round(size[0]), round(size[1])))
         if alpha is not None:

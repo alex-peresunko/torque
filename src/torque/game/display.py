@@ -8,7 +8,6 @@ and whenever OpenGL cannot be set up.
 
 from __future__ import annotations
 
-import contextlib
 import ctypes
 import logging
 import os
@@ -184,17 +183,17 @@ class GLDisplay(Display):
 
     def tick(self) -> float:
         if self.vsync:
-            # the buffer swap already waited for the display; just measure
+            # hold to ~fps; the buffer swap then lands on the next refresh
+            self.clock.tick(self.config.fps)
             return self.pacer(self._elapsed())
-        self.clock.tick(_refresh_rate(self.config))
+        self.clock.tick(self.config.fps)
         return self._elapsed()
 
     def begin_frame(self) -> None:
         self._canvas.begin_frame()
 
     def present(self) -> None:
-        w, h = self._drawable_size()
-        self._canvas.present_to_screen(self.ctx.screen, (w, h))
+        self._canvas.present_to_screen(self.ctx.screen, self._drawable_size())
         self.window.flip()
 
     def handle_resize(self) -> tuple[int, int]:
@@ -202,9 +201,10 @@ class GLDisplay(Display):
         return self.size
 
     def is_resize(self, event: pygame.event.Event) -> bool:
-        return event.type in (pygame.WINDOWRESIZED, pygame.WINDOWSIZECHANGED) or (
-            event.type == pygame.WINDOWMOVED and self._pixel_scale() != self._canvas.scale
-        )
+        if event.type in (pygame.WINDOWRESIZED, pygame.WINDOWSIZECHANGED):
+            return True
+        # moved onto a screen with another pixel density
+        return event.type == pygame.WINDOWMOVED and self._pixel_scale() != self._canvas.scale
 
     def _pixel_scale(self) -> float:
         """Physical pixels per logical pixel (2 on Retina, 1.5 at 150% on Windows...)."""
@@ -262,14 +262,6 @@ def _bundled_sdl() -> ctypes.CDLL | None:
                 return lib
     log.warning("pygame's SDL library not found: no vsync, frames paced by a timer")
     return None
-
-
-def _refresh_rate(config: DisplayConfig) -> int:
-    with contextlib.suppress(pygame.error, IndexError):
-        rate = pygame.display.get_desktop_refresh_rates()[0]
-        if rate > 0:
-            return int(rate)
-    return config.fps
 
 
 def open_display(config: DisplayConfig, *, software: bool) -> Display:
