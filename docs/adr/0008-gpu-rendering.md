@@ -1,0 +1,44 @@
+# ADR 0008 — Render on the GPU through a Canvas, with a software fallback
+
+**Status:** accepted
+
+**Context.** Software rendering into a `pygame.Surface` snaps everything to whole pixels and
+cannot sync to the display. Slow parallax layers hop a pixel every few frames, and on a
+120 Hz display frames sit on screen for 2 or 3 refreshes unevenly. On Retina and other
+high-DPI screens the 1x image is also upscaled by the OS, which doubles every hop and
+softens every edge.
+
+**Decision.**
+- Painters draw through a small **`Canvas`** interface (`game/render/canvas.py`): shapes,
+  lines, text, images, rounded rects, shadows, gradients, clipping and alpha layers.
+  Coordinates are floats in logical pixels (y-down).
+- **`GLCanvas`** (`game/render/gl/`) implements it with **moderngl** on an OpenGL 3.3 core
+  context:
+  - shapes become triangles: lines and circles directly, other polygons through
+    **mapbox-earcut**;
+  - small images and text are packed into one texture atlas, so a frame needs only a few
+    draw calls;
+  - everything is drawn into a 4x multisampled framebuffer at the full drawable
+    resolution (2x on Retina), then resolved to the screen.
+- The window is opened with high-DPI support and vsync. The SDL swap interval is set
+  through pygame's own bundled SDL library, since pygame-ce exposes no call for it on
+  `pygame.Window`. Frames are paced by the display: 120 Hz screens get 120 fps, which is
+  exactly one physics step per frame (ADR 0004).
+- **`SurfaceCanvas`** keeps the original pygame drawing code. It is used by the tests and
+  CI (no GPU there), with `--software`, and automatically when an OpenGL 3.3 context
+  cannot be created (old drivers, remote desktops, virtual machines).
+- It must run on Windows, macOS and Linux. All three new dependencies ship binary wheels for
+  each. Nothing depends on a platform beyond finding the bundled SDL library, and if that
+  lookup fails the game still runs, with frame pacing from a timer instead of vsync.
+
+**Why moderngl over pygame's `_sdl2` renderer.** The SDL renderer is experimental in
+pygame-ce, has no antialiased polygons and no custom shaders. moderngl is mature, small, and
+gives multisampling, float positions and shaders for gradients, glows and blur.
+
+**Consequences.**
+- Only `game/` and `app.py` import moderngl, mapbox-earcut or numpy (ADR 0002).
+- The GL path is tested locally with a standalone context; those tests are skipped where no
+  OpenGL 3.3 is available, as on the CI runners. CI runs everything else on Linux, macOS
+  and Windows through `SurfaceCanvas`.
+- OpenGL is deprecated on macOS but still shipped (4.1); the software fallback covers its
+  removal.

@@ -14,6 +14,12 @@ from torque.domain.design import VehicleDesign
 
 SCORES_SCHEMA_VERSION = 1
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9_\-]+")
+_WINDOWS_RESERVED = frozenset(
+    ["CON", "PRN", "AUX", "NUL"]
+    + [f"COM{i}" for i in range(1, 10)]
+    + [f"LPT{i}" for i in range(1, 10)]
+)
+"""File names Windows refuses, whatever the extension."""
 
 
 class PersistenceError(RuntimeError):
@@ -27,6 +33,8 @@ def default_data_dir() -> Path:
 
 def safe_name(name: str) -> str:
     cleaned = _SAFE_NAME.sub("_", name.strip()).strip("_")
+    if cleaned.upper() in _WINDOWS_RESERVED:
+        cleaned += "_"
     return cleaned or "untitled"
 
 

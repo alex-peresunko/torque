@@ -69,6 +69,9 @@ def test_corrupt_scores_raise(tmp_path: Path) -> None:
 def test_safe_name_and_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert safe_name("  ../evil name ") == "evil_name"
     assert safe_name("///") == "untitled"
+    assert safe_name("con") == "con_"  # reserved device names fail on Windows
+    assert safe_name("COM1") == "COM1_"
+    assert safe_name("console") == "console"
     monkeypatch.setenv("TORQUE_HOME", str(tmp_path))
     assert default_data_dir() == tmp_path
     monkeypatch.delenv("TORQUE_HOME")

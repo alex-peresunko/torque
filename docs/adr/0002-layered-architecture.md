@@ -5,7 +5,7 @@
 **Decision.** There are three packages, with dependencies pointing downward only:
 - `domain` (pure),
 - `physics` (pymunk, no pygame),
-- `game` (pygame).
+- `game` (pygame; on the GPU path also moderngl, mapbox-earcut and numpy, see ADR 0008).
 
 `app.py` is the composition root. Configuration lives in frozen dataclasses (`config.py`) and is
 injected. There is no global mutable state.
