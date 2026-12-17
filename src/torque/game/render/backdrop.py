@@ -220,19 +220,31 @@ def _make_cloud(rng: random.Random, scale: float) -> pygame.Surface:
     capsule = pygame.Rect(0, 0, round(bw * 0.8), round(bh * 0.22))
     capsule.midbottom = (round(bw * 0.5), round(base))
 
-    def shape(color: theme.Color, dx: float, dy: float, grow: float) -> None:
-        pygame.draw.rect(big, color, capsule.move(dx, dy), border_radius=capsule.height // 2)
+    def shape(on: pygame.Surface, color: theme.Color, dx: float, dy: float, grow: float) -> None:
+        pygame.draw.rect(on, color, capsule.move(dx, dy), border_radius=capsule.height // 2)
         for x, r in puffs:
-            pygame.draw.circle(big, color, (x + dx, base - r * 0.7 + dy), r * grow)
+            pygame.draw.circle(on, color, (x + dx, base - r * 0.7 + dy), r * grow)
 
-    shape(theme.CLOUD_SHADE, 0, 0, 1.0)
-    big.set_clip(pygame.Rect(0, 0, bw, round(base - bh * 0.1)))
-    shape(theme.CLOUD_LIGHT, bw * 0.012, -bh * 0.075, 0.97)
-    shape(theme.CLOUD, 0, -bh * 0.045, 0.95)
-    big.set_clip(None)
+    shape(big, theme.CLOUD_SHADE, 0, 0, 1.0)
+    lit = pygame.Surface((bw, bh), pygame.SRCALPHA)
+    shape(lit, theme.CLOUD_LIGHT, bw * 0.012, -bh * 0.075, 0.97)
+    shape(lit, theme.CLOUD, 0, -bh * 0.045, 0.95)
+    # the sunlit puffs fade softly into the shaded base instead of stopping at a line
+    lit.blit(
+        _fade_down(bw, bh, base - bh * 0.5, base - bh * 0.02), (0, 0), None, pygame.BLEND_RGBA_MULT
+    )
+    big.blit(lit, (0, 0))
     image = pygame.transform.smoothscale(big, (w, h))
-    image.set_alpha(236)
     return image
+
+
+def _fade_down(width: int, height: int, start: float, end: float) -> pygame.Surface:
+    """White, opaque above ``start`` and fading smoothly to clear at ``end``."""
+    strip = pygame.Surface((1, height), pygame.SRCALPHA)
+    for y in range(height):
+        t = min(1.0, max(0.0, (y - start) / (end - start)))
+        strip.set_at((0, y), (255, 255, 255, round(255 * (1 - t * t * (3 - 2 * t)))))
+    return pygame.transform.scale(strip, (width, height))
 
 
 def _make_streak(rng: random.Random, scale: float = 1.0) -> pygame.Surface:
