@@ -71,6 +71,10 @@ class RunSounds:
     def zone_entered(self) -> None:
         self.audio.play("chime", 0.6)
 
+    def trick(self, size: int = 1) -> None:
+        """A stunt landed; combos sound a touch louder."""
+        self.audio.play("trick", min(1.0, 0.6 + 0.15 * size))
+
     def new_best(self) -> None:
         self._delayed.append((0.5, "fanfare", 0.9))
 

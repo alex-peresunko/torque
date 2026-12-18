@@ -22,13 +22,16 @@ from torque.game.render.draw import (
 from torque.game.render.dust import Dust
 from torque.game.render.hud import (
     Rival,
+    TrickPopup,
     draw_hud,
     draw_results,
     draw_toast,
+    draw_trick_popup,
     draw_zone_banner,
     frozen_backdrop,
     results_buttons,
     results_card,
+    trick_popup,
 )
 from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.ui import theme
@@ -37,6 +40,7 @@ from torque.game.ui.widgets import Button, TextPrompt, draw_pill
 from torque.physics.interpolation import PoseHistory
 from torque.physics.replay import ReplayDriver
 from torque.physics.session import FixedStepper, InvalidDesignError, RunSession, ThrottleMode
+from torque.physics.tricks import TrickTracker
 
 _LOOK_AHEAD_M = 3.0
 _VIEW_MARGIN = 0.3
@@ -103,6 +107,8 @@ class RunScene(Scene):
                 self.ghost = ReplayDriver(c.design, c.seed, c.inputs, cfg, self.ctx.catalog)
             except InvalidDesignError:
                 self.ghost = None  # their vehicle is not valid in this version: race the number
+        self.tricks = TrickTracker(self.session.vehicle)
+        self.popup: tuple[TrickPopup, float] | None = None
         self.stepper = FixedStepper(cfg.physics.dt, cfg.physics.max_substeps)
         self.dust = Dust(self.seed)
         self.poses = PoseHistory(self.session.world.space)
@@ -172,6 +178,13 @@ class RunScene(Scene):
             self.session.step()
             if self.ghost is not None and not self.session.is_over:
                 self.ghost.step()
+            if not self.session.is_over:
+                landed = self.tricks.step(self.session.world.dt)
+                if landed:
+                    self.popup = (trick_popup(landed), 0.0)
+                    self.sounds.trick(len(landed))
+        if self.popup is not None:
+            self.popup = (self.popup[0], self.popup[1] + dt)
 
         terrain = self.session.terrain
         self.dust.update(
@@ -227,6 +240,8 @@ class RunScene(Scene):
         )
         if result is None:
             draw_zone_banner(canvas, fonts, self.zone, self.zone_age)
+            if self.popup is not None:
+                draw_trick_popup(canvas, fonts, *self.popup)
         if result is not None:
             draw_results(
                 canvas,
@@ -236,6 +251,7 @@ class RunScene(Scene):
                 best_m=self.best_m,
                 buttons=self.result_buttons,
                 rival=rival,
+                tricks=self.tricks.stats,
             )
         if self.toast is not None:
             draw_toast(canvas, fonts, self.toast[0], self.toast[1])

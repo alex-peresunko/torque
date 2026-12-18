@@ -285,6 +285,17 @@ def refuel() -> Signal:
     return normalise(mix((a, 1.0), (b, 1.0), (fizz, 0.25), offset=(0.0, 0.07, 0.07)), 0.55)
 
 
+def trick() -> Signal:
+    """A quick bright run up with a sparkle on top: a stunt landed."""
+    notes = [659.25, 880.0, 1_318.5]
+    parts = [
+        (envelope(mix((tone(f, 0.16, triangle), 1.0), (tone(f * 2, 0.16), 0.25)), 0.003, 0.1), 1.0)
+        for f in notes
+    ]
+    sparkle = envelope(highpass(noise(0.25, 21), 5_000), 0.01, 0.16)
+    return normalise(mix(*parts, (sparkle, 0.18), offset=(0.0, 0.06, 0.12, 0.12)), 0.55)
+
+
 def fanfare() -> Signal:
     notes = [523.25, 659.25, 783.99, 1_046.5]
     lengths = [0.14, 0.14, 0.14, 0.6]
@@ -312,6 +323,7 @@ ONE_SHOTS: dict[str, Callable[[], Signal]] = {
     "stuck": stuck,
     "chime": chime,
     "fanfare": fanfare,
+    "trick": trick,
     "refuel": refuel,
 }
 """Sounds played once per event."""

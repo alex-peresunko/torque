@@ -21,6 +21,7 @@ from torque.game.ui.widgets import (
 )
 from torque.physics.session import EndReason, RunResult, RunSession, ThrottleMode
 from torque.physics.terrain import Zone
+from torque.physics.tricks import Trick, TrickKind, TrickStats
 
 RUN_HINTS = [
     ("M", "auto / manual"),
@@ -281,6 +282,79 @@ def _draw_gap(canvas: Canvas, fonts: theme.Fonts, gap_m: float, name: str) -> No
     )
 
 
+# ---- tricks ----------------------------------------------------------------------------------
+
+TRICK_POPUP_S = 1.8
+"""How long a trick's callout stays up."""
+
+
+@dataclass(frozen=True, slots=True)
+class TrickPopup:
+    title: str
+    detail: str
+
+
+def trick_popup(tricks: list[Trick]) -> TrickPopup:
+    """One callout for the tricks finished together, e.g. a flip and the air it took."""
+    titles: list[str] = []
+    details: list[str] = []
+    for trick in tricks:
+        match trick.kind:
+            case TrickKind.AIR:
+                titles.append("HUGE AIR" if trick.amount >= 2.0 else "BIG AIR")
+                details.append(f"{trick.amount:.1f} s air")
+            case TrickKind.BACKFLIP | TrickKind.FRONTFLIP:
+                name = "BACKFLIP" if trick.kind is TrickKind.BACKFLIP else "FRONTFLIP"
+                n = round(trick.amount)
+                titles.insert(0, {1: name, 2: f"DOUBLE {name}", 3: f"TRIPLE {name}"}.get(n, name))
+                if n > 3:
+                    details.insert(0, f"x{n}")
+            case TrickKind.WHEELIE:
+                titles.append("WHEELIE")
+                details.append(f"{trick.amount:.0f} m")
+    # a flip already says it flew: keep the air as the detail only
+    if len(titles) > 1 and titles[0].endswith("FLIP"):
+        titles = [t for t in titles if not t.endswith("AIR")]
+    return TrickPopup(" + ".join(titles), "  ·  ".join(details))
+
+
+def draw_trick_popup(canvas: Canvas, fonts: theme.Fonts, popup: TrickPopup, age_s: float) -> None:
+    """A callout that pops in above the vehicle's lane, drifts up and fades."""
+    if age_s >= TRICK_POPUP_S:
+        return
+    t = age_s / TRICK_POPUP_S
+    fade = min(1.0, age_s / 0.08, (TRICK_POPUP_S - age_s) / 0.5)
+    alpha = round(255 * max(0.0, fade))
+    rise = 26 * t
+    title_w, title_h = fonts.huge.size(popup.title)
+    detail_w, detail_h = fonts.large.size(popup.detail) if popup.detail else (0, 0)
+    box = pygame.Rect(0, 0, max(title_w, detail_w) + 16, title_h + detail_h + 12)
+    box.midtop = (canvas.get_width() // 2, round(canvas.get_height() * 0.17 - rise))
+    with canvas.group(alpha, box) as layer:
+        cx = box.width // 2
+        for dx, dy in ((2, 3), (0, 0)):
+            color = theme.PANEL if dy else theme.ACCENT
+            layer.text(fonts.huge, popup.title, (cx + dx, dy), color, anchor="midtop")
+        if popup.detail:
+            for dx, dy in ((1, 2), (0, 0)):
+                color = theme.PANEL if dy else theme.TEXT
+                layer.text(
+                    fonts.large, popup.detail, (cx + dx, title_h + dy), color, anchor="midtop"
+                )
+
+
+def trick_summary(stats: TrickStats) -> str | None:
+    """One line for the results card: the run's best stunts."""
+    parts: list[str] = []
+    if stats.best_air_s:
+        parts.append(f"{stats.best_air_s:.1f} s air")
+    if stats.flips:
+        parts.append(f"{stats.flips} flip" + ("s" if stats.flips > 1 else ""))
+    if stats.best_wheelie_m:
+        parts.append(f"{stats.best_wheelie_m:.0f} m wheelie")
+    return "Tricks:  " + "  ·  ".join(parts) if parts else None
+
+
 def draw_toast(canvas: Canvas, fonts: theme.Fonts, text: str, color: theme.Color) -> None:
     """A short message near the bottom of the screen."""
     font = fonts.normal
@@ -359,6 +433,7 @@ def draw_results(
     best_m: float | None,
     buttons: list[Button],
     rival: Rival | None = None,
+    tricks: TrickStats | None = None,
 ) -> None:
     card = results_card(canvas.get_size())
     draw_panel(canvas, card, 245, radius=16)
@@ -419,6 +494,10 @@ def draw_results(
         else:
             text, color = f"{rival.name} is {-gap:.1f} m ahead", theme.WARN
         draw_text(canvas, fonts.bold, text, (cx, badge_y + 30), color, center=True)
+    summary = trick_summary(tricks) if tricks is not None else None
+    if summary is not None:
+        y = badge_y + (56 if rival is not None else 32)
+        draw_text(canvas, fonts.normal, summary, (cx, y), theme.TEXT_DIM, center=True)
 
     for button in buttons:
         button.draw(canvas, fonts)
