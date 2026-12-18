@@ -2,9 +2,9 @@ import math
 from dataclasses import replace
 
 from tests.factories import make_buggy
-from tests.integration.sim import make_sim
+from tests.integration.sim import Sim, make_sim
 from torque.domain.design import LinkKind
-from torque.domain.parts import DEFAULT_CATALOG
+from torque.domain.parts import DEFAULT_CATALOG, TyreSpec
 from torque.physics.factory import VehicleFactory
 
 
@@ -140,6 +140,58 @@ def test_hard_landing_breaks_joints() -> None:
     sim = make_sim(make_buggy(), drop_height=8.0)
     sim.run(3.0)
     assert sim.vehicle.broken_count >= 1
+
+
+def _tyre_sag(sim: Sim) -> list[float]:
+    """How far each node sits below its wheel's centre, as a share of the radius."""
+    v = sim.vehicle
+    return [
+        (w.body.position.y - v.nodes[w.node_id].body.position.y) / w.shape.radius
+        for w in v.wheels.values()
+    ]
+
+
+def test_tyres_sag_under_the_vehicle_weight() -> None:
+    sim = make_sim(make_buggy())
+    sim.run(3.0)
+    sag = DEFAULT_CATALOG.tyre.sag
+    assert all(0.5 * sag < s < 1.5 * sag for s in _tyre_sag(sim))
+
+
+def test_tyres_are_sized_to_the_vehicle_weight() -> None:
+    design = make_buggy()
+    for node in design.nodes:
+        if not node.is_core:
+            node.ballast = 2
+    sim = make_sim(design)
+    sim.run(3.0)
+    sag = DEFAULT_CATALOG.tyre.sag
+    assert all(0.5 * sag < s < 1.5 * sag for s in _tyre_sag(sim))
+
+
+def _landing(tyre: TyreSpec) -> tuple[float, float]:
+    """Deepest tyre squash (share of radius) and fastest rebound (m/s) after a 1.5 m drop."""
+    sim = make_sim(make_buggy(), drop_height=1.5, catalog=replace(DEFAULT_CATALOG, tyre=tyre))
+    dt = sim.world.dt
+    while sim.vehicle.velocity[1] > -1.0:
+        sim.run(dt)
+    while sim.vehicle.velocity[1] < 0.0:
+        sim.run(dt)  # until the landing has stopped the fall
+    squash = max(_tyre_sag(sim))
+    rebound = 0.0
+    for _ in range(round(1.5 / dt)):
+        sim.run(dt)
+        squash = max(squash, *_tyre_sag(sim))
+        rebound = max(rebound, sim.vehicle.velocity[1])
+    return squash, rebound
+
+
+def test_tyres_soak_up_a_landing() -> None:
+    tyre = DEFAULT_CATALOG.tyre
+    squash, rebound = _landing(tyre)
+    _, rigid_rebound = _landing(replace(tyre, travel=0.0))
+    assert squash > tyre.sag
+    assert rebound < 0.5 * rigid_rebound
 
 
 def test_joint_strength_scale_multiplies_every_limit() -> None:

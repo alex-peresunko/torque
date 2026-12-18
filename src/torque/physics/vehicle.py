@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import pymunk
 
 from torque.domain.design import LinkKind, WheelKind
+from torque.domain.parts import TyreSpec
 
 
 @dataclass(slots=True, eq=False)
@@ -151,11 +152,14 @@ class WheelPart:
     kind: WheelKind
     body: pymunk.Body
     shape: pymunk.Circle
-    axle: pymunk.PivotJoint
+    axle: pymunk.SlideJoint
+    """The rim: a hard stop once the tyre has used up its travel."""
     motor: pymunk.SimpleMotor | None = None
     max_torque: float = 0.0
     max_rate: float = 0.0
     break_force: float = float("inf")
+    tyre: pymunk.DampedSpring | None = None
+    """Zero-length damped spring from the node to the wheel centre."""
     load: float = 0.0
     """Smoothed axle force, in newtons."""
     stress: float = 0.0
@@ -180,6 +184,7 @@ class Vehicle:
         rolling_resistance: float = 0.0,
         gravity: float = 9.81,
         joint_response_s: float = 0.0,
+        tyre: TyreSpec | None = None,
         thrusters: dict[int, ThrusterPart] | None = None,
         hinges: dict[int, HingePart] | None = None,
         balloons: dict[int, BalloonPart] | None = None,
@@ -211,6 +216,17 @@ class Vehicle:
         self._rolling_torque_per_radius = (
             rolling_resistance * total_mass * abs(gravity) / len(wheels) if wheels else 0.0
         )
+        if tyre is not None and wheels:
+            self._fit_tyres(tyre, total_mass / len(wheels), abs(gravity))
+
+    def _fit_tyres(self, tyre: TyreSpec, share: float, gravity: float) -> None:
+        """Size every tyre for an even share of the vehicle: same sag and damping on all."""
+        for w in self.wheels.values():
+            if w.tyre is None:
+                continue
+            k = share * gravity / (tyre.sag * w.shape.radius)
+            w.tyre.stiffness = k
+            w.tyre.damping = 2.0 * tyre.damping_ratio * math.sqrt(k * share)
 
     def _bodies(self) -> list[pymunk.Body]:
         bodies = [n.body for n in self.nodes.values()]
@@ -475,7 +491,9 @@ class Vehicle:
         for wheel in self.wheels.values():
             if wheel.detached:
                 continue
-            wheel.load += (wheel.axle.impulse / dt - wheel.load) * k
+            tyre = abs(wheel.tyre.impulse) if wheel.tyre is not None else 0.0
+            force = (tyre + wheel.axle.impulse) / dt
+            wheel.load += (force - wheel.load) * k
             wheel.stress = wheel.load / wheel.break_force
             if wheel.load > wheel.break_force:
                 self._detach(wheel)
@@ -485,6 +503,8 @@ class Vehicle:
         wheel.detached = True
         wheel.stress = 0.0
         self._space.remove(wheel.axle)
+        if wheel.tyre is not None:
+            self._space.remove(wheel.tyre)
         if wheel.motor is not None:
             self._space.remove(wheel.motor)
             wheel.motor = None

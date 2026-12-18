@@ -300,6 +300,23 @@ class MotorWheelSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class TyreSpec:
+    """Every wheel's tyre: a damped spring between the wheel and its node.
+
+    Stiffness is set per vehicle, so each wheel sags ``sag`` of its radius under an even
+    share of the vehicle's weight; light and heavy vehicles ride alike. ``damping_ratio``
+    is relative to that share, so landings settle instead of bouncing back. Past ``travel`` of
+    the radius the tyre bottoms out on the rim, a hard stop.
+    """
+
+    sag: float = 0.08
+    damping_ratio: float = 0.3
+    """Kept light: pymunk applies spring damping on every solver iteration, so more of it
+    turns the tyre rigid against the 0.5 kg node and unsettles the solver."""
+    travel: float = 0.18
+
+
+@dataclass(frozen=True, slots=True)
 class BallastSpec:
     cost_per_unit: int = 5
     mass_per_unit: float = 10.0
@@ -315,10 +332,10 @@ class JointStrength:
     transmits, smoothed over ``response_s``, exceeds its limit. The smoothing ignores the
     solver's single-step impulse spikes, so breaking follows real impacts.
 
-    Calibration (starter buggy dropped flat onto level ground): normal driving loads its
-    beams to about 1 kN, a 2 m drop to about 3.9 kN and a 4 m drop to about 5.4 kN. So with
-    the defaults it shrugs off bumps and small jumps, while a hard landing from a high jump
-    snaps several joints. Poorly triangulated frames see higher loads and break sooner.
+    Calibration (starter buggy dropped flat onto level ground, on its tyres): a 2 m drop
+    loads its beams to about 2.3 kN, a 4 m drop to about 3.5 kN and a 6 m drop to about
+    5.3 kN. So with the defaults it shrugs off bumps and jumps, while a hard landing from a
+    high jump snaps joints. Poorly triangulated frames see higher loads and break sooner.
     """
 
     scale: float = 1.0
@@ -327,7 +344,8 @@ class JointStrength:
     spring_n: float = 4_500.0
     """Total load through a spring (spring force plus its travel limiter)."""
     axle_n: float = 15_000.0
-    """Pivot between a wheel and its node; when it breaks the wheel comes off."""
+    """Load between a wheel and its node (tyre force plus bottoming out); when it breaks
+    the wheel comes off."""
     rope_n: float = 4_000.0
     """Tension a rope takes before it snaps."""
     bungee_n: float = 4_500.0
@@ -370,6 +388,7 @@ class Catalog:
     spring: SpringSpec = field(default_factory=SpringSpec)
     wheel: WheelSpec = field(default_factory=WheelSpec)
     motor_wheel: MotorWheelSpec = field(default_factory=MotorWheelSpec)
+    tyre: TyreSpec = field(default_factory=TyreSpec)
     ballast: BallastSpec = field(default_factory=BallastSpec)
     wheel_sizes: WheelSizes = field(default_factory=WheelSizes)
     rope: RopeSpec = field(default_factory=RopeSpec)

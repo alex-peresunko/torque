@@ -108,6 +108,7 @@ class VehicleFactory:
             rolling_resistance=rolling_resistance,
             gravity=gravity,
             joint_response_s=self.catalog.joints.response_s,
+            tyre=self.catalog.tyre,
             thrusters=thrusters,
             hinges=hinges,
             balloons=balloons,
@@ -414,10 +415,20 @@ class VehicleFactory:
         shape.filter = _FILTER
         shape.friction = friction
         shape.collision_type = CollisionType.VEHICLE
-        axle = pymunk.PivotJoint(body, node_body, node_body.position)
-        space.add(body, shape, axle)
+        # The tyre is a damped spring the vehicle sizes to its weight (Vehicle._fit_tyres);
+        # the rim is a hard stop once the tyre has used up its travel.
+        tyre = pymunk.DampedSpring(node_body, body, (0, 0), (0, 0), 0.0, 0.0, 0.0)
+        axle = pymunk.SlideJoint(body, node_body, (0, 0), (0, 0), 0.0, cat.tyre.travel * radius)
+        space.add(body, shape, tyre, axle)
         part = WheelPart(
-            wheel.id, wheel.node, wheel.kind, body, shape, axle, break_force=cat.joints.axle
+            wheel.id,
+            wheel.node,
+            wheel.kind,
+            body,
+            shape,
+            axle,
+            break_force=cat.joints.axle,
+            tyre=tyre,
         )
         if motorised and reaction_body is not None:
             motor = pymunk.SimpleMotor(reaction_body, body, 0.0)

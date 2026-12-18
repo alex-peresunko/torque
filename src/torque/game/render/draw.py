@@ -23,7 +23,7 @@ from torque.game.ui import theme
 from torque.game.ui.widgets import draw_pill, draw_text
 from torque.physics.pickups import FuelBoxes
 from torque.physics.terrain import FeatureKind, TerrainStream, ZoneKind
-from torque.physics.vehicle import Vehicle
+from torque.physics.vehicle import Vehicle, WheelPart
 
 Point = tuple[float, float]
 HeightFn = Callable[[float], float]
@@ -706,7 +706,10 @@ def paint_wheel(
     *,
     driven: bool,
     hub: bool = True,
+    axle: Point | None = None,
 ) -> None:
+    """A tyre around ``center``; the rim, spokes and hub sit on ``axle`` (default the same
+    point), so a loaded tyre shows the rim riding low in it."""
     r = max(4.0, radius_px)
     cx, cy = center
     # tread knobs stand slightly proud of the tyre and rotate with it
@@ -736,6 +739,9 @@ def paint_wheel(
                 round_caps=False,
             )
     rim_r = r * 0.62
+    if axle is not None:
+        center = axle
+        cx, cy = axle
     canvas.circle(
         center,
         rim_r,
@@ -765,6 +771,12 @@ def paint_wheel(
         canvas.polyline(arc, max(1.5, r * 0.04), theme.shade(theme.WHEEL_TREAD, 1.25))
     if hub:
         paint_hub(canvas, center, r, angle, driven=driven)
+
+
+def _axle_position(vehicle: Vehicle, wheel: WheelPart) -> Point:
+    """Where the rim is drawn: on its node while attached (the tyre gives between them)."""
+    body = wheel.body if wheel.detached else vehicle.nodes[wheel.node_id].body
+    return (body.position.x, body.position.y)
 
 
 def paint_hub(
@@ -1396,6 +1408,7 @@ def draw_vehicle(
 
     for wheel in vehicle.wheels.values():
         wp = wheel.body.position
+        ax, ay = _axle_position(vehicle, wheel)
         paint_wheel(
             canvas,
             camera.world_to_screen(wp.x, wp.y),
@@ -1403,6 +1416,7 @@ def draw_vehicle(
             wheel.body.angle,
             driven=wheel.motor is not None,
             hub=False,
+            axle=camera.world_to_screen(ax, ay),
         )
 
     for kind in _LINK_ORDER:
@@ -1447,10 +1461,10 @@ def draw_vehicle(
 
     wheel_nodes = {w.node_id for w in vehicle.wheels.values() if not w.detached}
     for wheel in vehicle.wheels.values():
-        wp = wheel.body.position
+        ax, ay = _axle_position(vehicle, wheel)
         paint_hub(
             canvas,
-            camera.world_to_screen(wp.x, wp.y),
+            camera.world_to_screen(ax, ay),
             camera.scale(wheel.shape.radius),
             wheel.body.angle,
             driven=wheel.motor is not None,

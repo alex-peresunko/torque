@@ -36,11 +36,16 @@ Springs, ropes, bungees and pistons have no body of their own: their mass, and a
 balloon's, is added to the nodes they join. A thruster's or gyro's mass is added to its link.
 When a link breaks, its thruster stops and any hinge or gyro on it is lost.
 
+**Tyres.** Every wheel rides on a tyre: a damped spring between the wheel and its node, sized
+per vehicle so each wheel sags 8% of its radius under an even share of the weight (damping
+ratio 0.3). Past 18% of the radius the tyre bottoms out on the rim, a hard stop. Landings
+squash the tyres and settle instead of popping back up. Values live in `TyreSpec`.
+
 **Joint strength.** Every break force lives in one tunable constant,
 `JointStrength` in `parts.py`. Its `scale` multiplies all limits at once. A joint breaks when its
 force, smoothed over `response_s` (1/60 s) to ignore solver spikes, exceeds the limit. When an
 axle breaks, the wheel and its motor come off the vehicle. The defaults let the starter buggy
-take bumps and small jumps but snap joints on a hard landing from about 4–5 m.
+take bumps and jumps but snap joints on a hard landing from about 6 m.
 
 **Rules**
 - Budget: 1000.
