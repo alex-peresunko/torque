@@ -342,9 +342,23 @@ class RunSession:
         strikes = self.storms.step(t1 - self.world.dt, t1, self.vehicle)
         if strikes and len(self.strikes) < _MAX_IMPACTS:
             self.strikes.extend(strikes)
+        self._burst_on_roof()
         pecks = self.birds.step(t1, self.vehicle)
         if pecks and len(self.pecks) < _MAX_IMPACTS:
             self.pecks.extend(pecks)
+
+    def _burst_on_roof(self) -> None:
+        """A balloon that touches a cave roof (or a stalactite, or the cliff) bursts."""
+        vehicle = self.vehicle
+        if not vehicle.balloons:
+            return
+        gen = self.terrain.generator
+        tops = vehicle.balloon_tops()
+        for balloon_id, balloon in list(vehicle.balloons.items()):
+            x, y = tops[balloon_id]
+            roof = gen.roof(x)
+            if roof is not None and y + balloon.radius >= roof:
+                vehicle.pop_balloon(balloon_id)
 
     def take_pecks(self) -> list[Peck]:
         """Return and clear the balloons birds burst since the last call (for sound)."""

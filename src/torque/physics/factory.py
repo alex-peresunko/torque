@@ -96,7 +96,12 @@ class VehicleFactory:
         balloon = self.catalog.balloon
         balloons = {
             b.id: BalloonPart(
-                b.id, b.node, balloon.lift, balloon.drag_k, balloon.string_m + balloon.radius_m
+                b.id,
+                b.node,
+                balloon.lift,
+                balloon.drag_k,
+                balloon.string_m + balloon.radius_m,
+                balloon.radius_m,
             )
             for b in design.balloons
         }

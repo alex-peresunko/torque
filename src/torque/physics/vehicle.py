@@ -124,6 +124,7 @@ class BalloonPart:
     drag_k: float
     reach: float = 1.2
     """Height of the balloon's centre over its node, on its string."""
+    radius: float = 0.3
 
 
 @dataclass(slots=True, eq=False)

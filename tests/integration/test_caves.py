@@ -40,16 +40,39 @@ def _move_to(session: RunSession, x: float, y: float) -> None:
             body.angular_velocity = 0.0
 
 
-def test_a_balloon_craft_rising_in_a_cave_crashes_into_the_roof() -> None:
+def test_balloons_rising_into_the_roof_all_burst() -> None:
     session = RunSession(_kite(), SEED, Config())
+    kite = session.vehicle
     cave = _first_cave(session)
+    gen = session.terrain.generator
     x = cave.start + 12.0
-    _move_to(session, x, session.terrain.generator.height(x) + 1.2)
-    session.run_for(8.0)
-    assert session.result is not None
-    assert session.result.reason is EndReason.CORE_HIT_ROOF
-    roof = session.terrain.generator.roof(session.vehicle.position[0])
-    assert roof is not None and session.vehicle.position[1] < roof
+    _move_to(session, x, gen.height(x) + 1.2)
+    session.run_for(4.0)
+    assert not kite.balloons
+    assert len(kite.popped) == 3
+    roof = gen.roof(kite.position[0])
+    assert roof is not None and kite.position[1] < roof
+
+
+def test_a_balloon_brushing_a_stalactite_bursts() -> None:
+    session = RunSession(_kite(), SEED, Config())
+    kite = session.vehicle
+    cave = _first_cave(session)
+    fang = max(cave.stalactites, key=lambda f: max(h for _, h in f.knots))
+    tip_x = max(fang.knots, key=lambda k: k[1])[0]
+    roof = session.terrain.generator.roof(tip_x)
+    assert roof is not None
+    balloon = next(iter(kite.balloons.values()))
+    node = kite.nodes[balloon.node_id].body.position
+    core = kite.core.body.position
+    # push that balloon's top just into the tip of the longest stalactite
+    _move_to(
+        session,
+        tip_x + core.x - node.x,
+        roof - balloon.reach - balloon.radius + 0.05 + core.y - node.y,
+    )
+    session.step()
+    assert balloon.balloon_id not in kite.balloons
 
 
 def test_the_cliff_over_the_mouth_stops_a_high_flyer() -> None:

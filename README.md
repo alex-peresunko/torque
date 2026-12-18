@@ -91,7 +91,7 @@ banner:
 | Rock Field | Fields of jagged rocks: ground clearance and suspension |
 | Canyon | Ditches and sheer-walled gaps: wheelbase (or speed) to cross them |
 | Badlands | Step-ups and ledge drops: climbing faces without flipping |
-| Cavern | A rock roof 5–6 m up with hanging stalactites, and a cliff over the mouth: stay low |
+| Cavern | A rock roof 5–6 m up with stalactites, and a cliff over the mouth: stay low, balloons burst on the rock |
 | Jump Park | Kickers with sheer drops: stability in the air and surviving the landing |
 
 The first six hard zones come in the order Rolling Hills, Rock Field, Canyon, Cavern,
