@@ -113,5 +113,5 @@ def test_splashes_are_noted_when_parts_hit_the_water() -> None:
     session.run_for(2.0)
     splashes = session.take_splashes()
     assert splashes
-    assert all(abs(level - pool.level) < 1e-9 for _, level, _ in splashes)
+    assert all(abs(level - pool.level) < 1e-9 and not mud for _, level, _, mud in splashes)
     assert session.take_splashes() == []

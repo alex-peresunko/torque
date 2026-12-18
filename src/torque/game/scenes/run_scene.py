@@ -39,6 +39,7 @@ from torque.game.render.hud import (
     results_card,
     trick_popup,
 )
+from torque.game.render.ice_fx import draw_ice
 from torque.game.render.sparks import Sparks
 from torque.game.render.storm_fx import StormFx
 from torque.game.render.water_fx import Splashes, draw_water
@@ -390,7 +391,8 @@ class RunScene(Scene):
         session = self.session
         splashes = session.take_splashes()
         if splashes:
-            self.sounds.splash(max(speed for _, _, speed in splashes))
+            hardest = max(splashes, key=lambda splash: splash[2])
+            self.sounds.splash(hardest[2], mud=hardest[3])
         core = session.vehicle.core.body.position
         diver = (core.x, core.y) if session.under_s > 0.0 else None
         surface = session.terrain.generator.water_level(core.x)
@@ -443,6 +445,7 @@ class RunScene(Scene):
         self.backdrop.draw(canvas, self.camera, *scenery_at(terrain.generator, self.camera.cx))
         draw_cave_backs(canvas, self.camera, terrain)
         draw_terrain(canvas, self.camera, terrain)
+        draw_ice(canvas, self.camera, terrain)
         draw_cave_roofs(canvas, self.camera, terrain)
         draw_zone_signs(canvas, self.camera, terrain, self.ctx.fonts)
         draw_distance_markers(

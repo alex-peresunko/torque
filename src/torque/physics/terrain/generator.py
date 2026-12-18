@@ -8,8 +8,11 @@ from torque.config import TerrainConfig
 from torque.physics.terrain.caves import Cave
 from torque.physics.terrain.features import Feature, FeatureKind
 from torque.physics.terrain.noise import smoothstep, value_noise
-from torque.physics.terrain.pools import FREEBOARD_M, Pool
+from torque.physics.terrain.pools import FREEBOARD_M, MUD_FREEBOARD_M, Pool
 from torque.physics.terrain.zones import Zone, ZonePlan
+
+_FILLED = (FeatureKind.POOL, FeatureKind.MUD)
+"""Features that hold water or mud."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,28 +89,51 @@ class TerrainGenerator:
         ]
 
     def pools_between(self, x0: float, x1: float) -> list[Pool]:
-        """The water in every basin that reaches into [x0, x1]."""
+        """The water or mud in every basin or pit that reaches into [x0, x1]."""
         if self.config.amplitude_scale == 0.0 or x1 <= self.config.start_pad_m:
             return []
         out: list[Pool] = []
         for zone in self.plan.zones_between(max(x0, 0.0), x1):
             for f in zone.features:
-                if f.kind is FeatureKind.POOL and f.end >= x0 and f.start <= x1:
+                if f.kind in _FILLED and f.end >= x0 and f.start <= x1:
                     out.append(self._pool(f))
         return out
 
     def water_level(self, x: float) -> float | None:
-        """Height of the water surface over ``x``, or None where there is no water."""
+        """Height of the water (or mud) surface over ``x``, or None where there is none."""
+        pool = self.pool_at(x)
+        return pool.level if pool is not None else None
+
+    def pool_at(self, x: float) -> Pool | None:
+        """The water or mud over ``x``, if any."""
         feature = self.feature_at(x)
-        if feature is None or feature.kind is not FeatureKind.POOL:
+        if feature is None or feature.kind not in _FILLED:
             return None
-        return self._pool(feature).level
+        return self._pool(feature)
+
+    def friction_at(self, x: float) -> float:
+        """Grip of the ground at ``x``: ice and the bottom of mud are slippery."""
+        cfg = self.config
+        feature = self.feature_at(x)
+        if feature is None:
+            return cfg.friction
+        if feature.kind is FeatureKind.ICE:
+            return cfg.ice_friction
+        if feature.kind is FeatureKind.MUD:
+            return cfg.mud_friction
+        return cfg.friction
 
     def _pool(self, feature: Feature) -> Pool:
         pool = self._pools.get(feature.start)
         if pool is None:
             bank = min(self.hill_height(feature.start), self.hill_height(feature.end))
-            pool = Pool(feature.start, feature.end, bank - FREEBOARD_M)
+            mud = feature.kind is FeatureKind.MUD
+            pool = Pool(
+                feature.start,
+                feature.end,
+                bank - (MUD_FREEBOARD_M if mud else FREEBOARD_M),
+                mud=mud,
+            )
             self._pools[feature.start] = pool
         return pool
 

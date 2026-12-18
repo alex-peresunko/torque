@@ -30,6 +30,10 @@ class FeatureKind(StrEnum):
     """Ramp up, then a sheer drop: a jump."""
     ROCKS = "rocks"
     """A field of jagged rocks."""
+    ICE = "ice"
+    """A sheet of ice over the ground: no height of its own, almost no grip."""
+    MUD = "mud"
+    """A shallow pit full of thick mud that drags on everything in it."""
     POOL = "pool"
     """A wide basin full of water: float across it, jump it or wade through quickly."""
     STALACTITE = "stalactite"
@@ -164,6 +168,27 @@ def rocks(rng: random.Random, x0: float, severity: float) -> Feature:
     return Feature(FeatureKind.ROCKS, _shift(x0, clean))
 
 
+def ice(rng: random.Random, x0: float, severity: float) -> Feature:
+    """A flat ice sheet; it gets longer as the track goes on."""
+    length = rng.uniform(14.0, 26.0) * severity**0.5
+    return Feature(FeatureKind.ICE, _shift(x0, [(0.0, 0.0), (length, 0.0)]))
+
+
+def mud(rng: random.Random, x0: float, severity: float) -> Feature:
+    """A pit with soft edges; the bog fills it to the brim."""
+    d = min(1.0, rng.uniform(0.45, 0.65) + 0.15 * (severity - 1.0))
+    floor = min(22.0, rng.uniform(5.0, 9.0) * severity**0.7)
+    edge = _run(d, rng.uniform(20, 28))
+    rel = [
+        (0.0, 0.0),
+        (edge, -d),
+        (edge + floor * 0.4, -d * rng.uniform(0.8, 1.0)),
+        (edge + floor, -d),
+        (2 * edge + floor, 0.0),
+    ]
+    return Feature(FeatureKind.MUD, _shift(x0, rel))
+
+
 def pool(rng: random.Random, x0: float, severity: float) -> Feature:
     """A basin with sloping banks; the river fills it nearly to the brim."""
     d = min(4.5, rng.uniform(1.6, 2.2) + 0.8 * (severity - 1.0))
@@ -203,4 +228,6 @@ BUILDERS = {
     FeatureKind.KICKER: kicker,
     FeatureKind.ROCKS: rocks,
     FeatureKind.POOL: pool,
+    FeatureKind.ICE: ice,
+    FeatureKind.MUD: mud,
 }

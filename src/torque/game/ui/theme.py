@@ -137,6 +137,32 @@ RIVER_SCENERY = Scenery(
     mesa=0.0,
     snowline=0.5,
 )
+ICE_SCENERY = Scenery(
+    mountain=(176, 196, 226),
+    mountain_shadow=(146, 168, 204),
+    snow=(250, 252, 255),
+    hill_far=(196, 214, 228),
+    hill_mid=(170, 194, 210),
+    hill_near=(146, 172, 190),
+    foliage=(60, 98, 92),
+    trunk=(80, 66, 60),
+    flora=Flora.PINES,
+    mesa=0.0,
+    snowline=0.95,
+)
+BOG_SCENERY = Scenery(
+    mountain=(140, 156, 170),
+    mountain_shadow=(118, 132, 148),
+    snow=(232, 238, 240),
+    hill_far=(138, 160, 150),
+    hill_mid=(108, 134, 108),
+    hill_near=(84, 110, 80),
+    foliage=(66, 96, 62),
+    trunk=(76, 62, 50),
+    flora=Flora.BARE,
+    mesa=0.0,
+    snowline=0.3,
+)
 BADLANDS_SCENERY = Scenery(
     mountain=(196, 160, 160),
     mountain_shadow=(170, 130, 136),
@@ -255,6 +281,30 @@ RIVER_GROUND = GroundPalette(
     (150, 140, 120),
     stones=True,
 )
+ICE_GROUND = GroundPalette(
+    (236, 242, 248),
+    (252, 254, 255),
+    (196, 210, 224),
+    (196, 204, 214),
+    (118, 112, 116),
+    (78, 72, 76),
+    (170, 178, 188),
+    tufts=False,
+    stones=True,
+)
+BOG_GROUND = GroundPalette(
+    (110, 132, 70),
+    (140, 158, 88),
+    (76, 96, 52),
+    (96, 80, 58),
+    (76, 62, 48),
+    (52, 44, 38),
+    (120, 108, 88),
+)
+ICE: Color = (176, 222, 240)
+"""An Ice Field's ice sheets."""
+MUD: Color = (84, 60, 40)
+"""A Bog's mud."""
 CAVE_WALL: Color = (40, 37, 40)
 """The cave's far wall, seen between its floor and roof."""
 CAVE_ROCK: Color = (128, 118, 110)

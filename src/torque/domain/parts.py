@@ -318,7 +318,7 @@ class TyreSpec:
 
 @dataclass(frozen=True, slots=True)
 class WaterSpec:
-    """How parts behave in a River's water.
+    """How parts behave in a River's water and a Bog's mud.
 
     Each part displaces some water: fully under, it is pushed up by the weight of that water,
     so a part floats if it displaces more than it weighs. Beams, wings and the driver's cabin
@@ -338,7 +338,15 @@ class WaterSpec:
     paddle: float = 0.6
     """How well a spinning wheel grips the water (0 = not at all, 1 = like the ground)."""
     breath_s: float = 3.0
-    """How long the driver lasts with the core fully under water."""
+    """How long the driver lasts with the core fully under water (or mud)."""
+    mud_density: float = 1.6
+    """Mud is this much heavier than water, so it holds parts up harder."""
+    mud_drag_k: float = 400.0
+    """Mud's drag per metre of part size, in N·s²/m³."""
+    mud_viscous: float = 900.0
+    """Mud's extra drag that holds back even slow parts, in N·s/m per metre of size."""
+    mud_paddle: float = 0.3
+    """How well a spinning wheel grips the mud."""
 
 
 @dataclass(frozen=True, slots=True)

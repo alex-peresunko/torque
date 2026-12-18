@@ -67,6 +67,10 @@ class TerrainConfig:
     amplitude_scale: float = 1.0
     """Global multiplier on hills and features (0 = flat ground, useful for tests)."""
     friction: float = 0.9
+    ice_friction: float = 0.1
+    """Grip on an Ice Field's ice sheets."""
+    mud_friction: float = 0.4
+    """Grip on the bottom of a Bog's mud pits."""
     wind: bool = True
     """Blow the zones' wind (off makes still air, useful for tests)."""
     keep_behind_m: float = 40.0

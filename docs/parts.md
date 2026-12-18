@@ -65,6 +65,11 @@ or link, displace nothing. Under water each part drags with −60·size·|v|·v 
 round part's diameter or a link's length); a wheel's drag acts 0.6 × its radius below its
 centre, so spinning it paddles. The driver lasts 3 s with the core fully under water.
 
+**Mud** (Bog pits) works the same way, but it is 1.6× as heavy as water, drags with
+−(400·|v| + 900)·size·v N, and grips a spinning wheel half as well (its drag acts 0.3 × the
+radius below the centre). The driver lasts 3 s with the core fully in mud too. The ground
+grips with friction 0.9, ice sheets 0.1 and the bottom of a mud pit 0.4 (`TerrainConfig`).
+
 **Rules**
 - Budget: 1000.
 - Wind (see the README): balloons and wings use their speed through the air (vehicle

@@ -163,9 +163,9 @@ class RunSession:
         self._round_parts = self.vehicle.round_parts()
         self.under_s = 0.0
         """How long the core has been fully under water, without coming up for air."""
-        self.splashes: list[tuple[float, float, float]] = []
-        """Parts that broke the water surface since the last :meth:`take_splashes`:
-        (x, level, speed)."""
+        self.splashes: list[tuple[float, float, float, bool]] = []
+        """Parts that broke the water (or mud) surface since the last :meth:`take_splashes`:
+        (x, level, speed, mud)."""
         self._wet: set[int] = set()
         self.tunnel_fixes = 0
         """Times a part that went through the ground in one step was put back on top."""
@@ -307,9 +307,9 @@ class RunSession:
         """Note every round part that just went into the water or came out of it."""
         for body, radius in self._round_parts:
             x, y = body.position
-            level = self.terrain.generator.water_level(x)
+            pool = self.terrain.generator.pool_at(x)
             key = id(body)
-            wet = level is not None and y - radius < level
+            wet = pool is not None and y - radius < pool.level
             if wet == (key in self._wet):
                 continue
             if wet:
@@ -317,8 +317,8 @@ class RunSession:
             else:
                 self._wet.discard(key)
             speed = abs(body.velocity.y)
-            if level is not None and speed > 1.0 and len(self.splashes) < _MAX_IMPACTS:
-                self.splashes.append((x, level, speed))
+            if pool is not None and speed > 1.0 and len(self.splashes) < _MAX_IMPACTS:
+                self.splashes.append((x, pool.level, speed, pool.mud))
 
     def _hold_breath(self) -> None:
         core = self.vehicle.core
@@ -329,7 +329,7 @@ class RunSession:
         else:
             self.under_s = 0.0
 
-    def take_splashes(self) -> list[tuple[float, float, float]]:
+    def take_splashes(self) -> list[tuple[float, float, float, bool]]:
         """Return and clear the splashes since the last call (for sound, effects)."""
         splashes, self.splashes = self.splashes, []
         return splashes

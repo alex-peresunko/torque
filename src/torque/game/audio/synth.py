@@ -320,6 +320,13 @@ def splash() -> Signal:
     return normalise(mix((plop, 0.8), (spray, 0.9), offset=(0, 0.03)), 0.7)
 
 
+def squelch() -> Signal:
+    """Something landing in thick mud: a low wet slap and a sucking pop."""
+    slap = envelope(lowpass(noise(0.2, 61), 900), 0.004, 0.06)
+    suck = envelope(tone((160, 420), 0.14, curve=1.8), 0.02, 0.05)
+    return normalise(mix((slap, 1.0), (suck, 0.6), offset=(0, 0.06)), 0.65)
+
+
 def glug() -> Signal:
     """The driver going under: a few sinking bubbles."""
     parts = [
@@ -399,6 +406,7 @@ ONE_SHOTS: dict[str, Callable[[], Signal]] = {
     "pop": pop,
     "caw": caw,
     "splash": splash,
+    "squelch": squelch,
     "glug": glug,
 }
 """Sounds played once per event."""

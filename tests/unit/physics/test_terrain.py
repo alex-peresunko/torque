@@ -136,7 +136,7 @@ def test_chunks_sample_every_feature_corner() -> None:
 def test_later_track_is_rougher_than_the_opening() -> None:
     gen = TerrainGenerator(7, CFG)
     early = statistics.pstdev(heights(gen, 20, 120, 0.25))
-    late = statistics.pstdev(heights(gen, 800, 1000, 0.25))
+    late = statistics.pstdev(heights(gen, 800, 2400, 0.25))  # many zones, calm ones too
     assert late > 2 * early
 
 

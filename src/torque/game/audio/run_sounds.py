@@ -106,12 +106,12 @@ class RunSounds:
         distance = abs(strike.hit[0] - self.session.vehicle.position[0])
         self.audio.play("thunder", max(0.35, 1.0 - distance / 40.0))
 
-    def splash(self, speed: float) -> None:
-        """Something hit the water; harder hits are louder."""
+    def splash(self, speed: float, *, mud: bool = False) -> None:
+        """Something hit the water (or mud); harder hits are louder."""
         if self._splash_wait > 0.0:
             return
         self._splash_wait = _SPLASH_GAP_S
-        self.audio.play("splash", min(1.0, 0.35 + speed / 8.0))
+        self.audio.play("squelch" if mud else "splash", min(1.0, 0.35 + speed / 8.0))
 
     def zone_entered(self) -> None:
         self.audio.play("chime", 0.6)

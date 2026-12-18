@@ -131,10 +131,11 @@ class TerrainStream:
     def _build_chunk(self, index: int) -> TerrainChunk:
         gen = self.generator
         points = [(x, gen.height(x)) for x in self.sample_xs(index)]
-        shapes = [
+        ground = [
             pymunk.Segment(self._space.static_body, p, q, 0.05)
             for p, q in itertools.pairwise(points)
         ]
+        shapes: list[pymunk.Segment] = list(ground)
         roofs = self._roof_lines(index)
         for roof in roofs:
             shapes += [
@@ -144,6 +145,8 @@ class TerrainStream:
         shapes += self._cliffs(index)
         for s in shapes:
             self._style(s)
+        for seg in ground:
+            seg.friction = gen.friction_at((seg.a.x + seg.b.x) / 2)
         self._space.add(*shapes)
         return TerrainChunk(index, points, shapes, [p[0] for p in points], roofs)
 

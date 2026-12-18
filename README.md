@@ -89,14 +89,16 @@ banner:
 | Meadow | Nothing much. The opening stretch, and a short rest between harder groups |
 | Rolling Hills | Big climbs and descents: power, grip and balance |
 | Rock Field | Fields of jagged rocks: ground clearance and suspension |
+| Bog | Pits of thick mud that drag on everything in them: big wheels, power and a light frame |
 | Canyon | Ditches and sheer-walled gaps: wheelbase (or speed) to cross them |
 | River | Basins of deep water: float across, jump it, or drive through before the driver runs out of air |
+| Ice Field | Sheets of ice with almost no grip, between gritty strips: carry momentum up the climbs |
 | Badlands | Step-ups and ledge drops: climbing faces without flipping |
 | Cavern | A rock roof 5–6 m up with stalactites, and a cliff over the mouth: stay low, balloons burst on the rock |
 | Jump Park | Kickers with sheer drops: stability in the air and surviving the landing |
 
-The first seven hard zones come in the order Rolling Hills, Rock Field, Canyon, River,
-Cavern, Badlands, Jump Park. The driver touching a cave roof or cliff crashes just as on the ground,
+The first nine hard zones come in the order Rolling Hills, Rock Field, Bog, Canyon, River,
+Ice Field, Cavern, Badlands, Jump Park. The driver touching a cave roof or cliff crashes just as on the ground,
 and the cliff rises far into the sky, so a flying vehicle has to come down and go through.
 After that the zones are drawn at random and keep growing in size and density. The starter buggy usually ends in its first Canyon (about
 300 m); a well-built vehicle can go much further.
@@ -106,6 +108,12 @@ pushed up by the water it displaces: beams, wings and the driver's cabin float; 
 ballast and wheels sink. Water drags hard on anything moving through it, and a spinning wheel
 paddles slowly forward. If the driver stays fully under water for 3 s, the run ends; the HUD
 counts down the air left.
+
+**Mud** fills the Bog's pits (0.45–1 m deep) to the brim. It is heavier than water, so it
+holds parts up harder, but it drags far more, even on slow parts, and its bottom is
+slippery; wheels that sink in lose speed and battery. **Ice** sheets grip about a ninth as
+well as the ground (friction 0.1): wheels spin, braking slides, and a climb that starts on
+the ice needs a run-up.
 
 **Wind** blows against you in every zone after the first (caves are sheltered): a breeze in some, a gale in
 others (the zone banner says which), gusting and with updrafts and downdrafts. Near the

@@ -16,7 +16,7 @@ import pymunk
 
 from torque.domain.design import LinkKind, WheelKind
 from torque.domain.parts import TyreSpec, WaterSpec
-from torque.physics.terrain.pools import Pool, level_in
+from torque.physics.terrain.pools import Pool, pool_at
 from torque.physics.wind import PUSH_K, STILL_AIR, AirFlow
 
 Point = tuple[float, float]
@@ -465,55 +465,64 @@ class Vehicle:
         return parts
 
     def _apply_water(self, dt: float) -> None:
-        """Buoyancy and drag on every part under water, attached or not.
+        """Buoyancy and drag on every part in water or mud, attached or not.
 
-        Buoyancy is the weight of the displaced water, pushing up at the middle of the part's
-        wet piece, so a floating frame rights itself. Drag uses the water's speed past the
-        wet piece; a wheel's is taken low on its tyre, so spinning it paddles."""
+        Buoyancy is the weight of the displaced water (or the heavier mud), pushing up at the
+        middle of the part's wet piece, so a floating frame rights itself. Drag uses the
+        speed past the wet piece; a wheel's is taken low on its tyre, so spinning it paddles.
+        Mud drags far harder, and even slow motion through it is resisted."""
         if not self.pools:
             return
         if self._floats is None:
             self._floats = self.float_parts()
         spec = self.water
         for part in self._floats:
-            wet, centre = self.wetness(part)
-            if wet <= 0.0:
+            wet, centre, pool = self.wetness(part)
+            if wet <= 0.0 or pool is None:
                 continue
             body = part.body
-            body.apply_force_at_world_point((0.0, part.displaced_kg * self._gravity * wet), centre)
-            probe = (centre[0], centre[1] - part.paddle_m)
+            density = spec.mud_density if pool.mud else 1.0
+            lift = part.displaced_kg * density * self._gravity * wet
+            body.apply_force_at_world_point((0.0, lift), centre)
+            paddle = part.paddle_m * (spec.mud_paddle / spec.paddle if pool.mud else 1.0)
+            probe = (centre[0], centre[1] - paddle)
             v = body.velocity_at_world_point(probe)
             speed = v.length
             if speed == 0.0:
                 continue
+            k = spec.mud_drag_k if pool.mud else spec.drag_k
+            c = spec.mud_viscous if pool.mud else 0.0
             arm = math.hypot(probe[0] - body.position.x, probe[1] - body.position.y)
             reach = 1.0 / body.mass + arm * arm / body.moment
-            drag = min(spec.drag_k * part.size * wet * speed * speed, 0.5 * speed / dt / reach)
+            want = (k * speed + c) * part.size * wet * speed
+            drag = min(want, 0.5 * speed / dt / reach)
             body.apply_force_at_world_point(v * (-drag / speed), probe)
 
     def in_water(self) -> bool:
-        """True while any part of the vehicle is in the water."""
+        """True while any part of the vehicle is in water or mud."""
         if not self.pools:
             return False
         if self._floats is None:
             self._floats = self.float_parts()
         return any(self.wetness(p)[0] > 0.0 for p in self._floats)
 
-    def wetness(self, part: FloatPart) -> tuple[float, Point]:
-        """How much of ``part`` is under water (0-1) and the middle of its wet piece."""
+    def wetness(self, part: FloatPart) -> tuple[float, Point, Pool | None]:
+        """How much of ``part`` is under the surface (0-1), the middle of its wet piece, and
+        the pool it is in."""
         body = part.body
         if part.segment is None:
             x, y = body.position
-            level = level_in(self.pools, x)
-            if level is None:
-                return 0.0, (x, y)
-            return _circle_under(level - y, part.radius), (x, y)
+            pool = pool_at(self.pools, x)
+            if pool is None:
+                return 0.0, (x, y), None
+            return _circle_under(pool.level - y, part.radius), (x, y), pool
         a = body.local_to_world(part.segment.a)
         b = body.local_to_world(part.segment.b)
-        level = level_in(self.pools, (a.x + b.x) / 2)
-        if level is None:
-            return 0.0, (a.x, a.y)
-        return _segment_under((a.x, a.y), (b.x, b.y), level)
+        pool = pool_at(self.pools, (a.x + b.x) / 2)
+        if pool is None:
+            return 0.0, (a.x, a.y), None
+        wet, centre = _segment_under((a.x, a.y), (b.x, b.y), pool.level)
+        return wet, centre, pool
 
     def float_parts(self) -> list[FloatPart]:
         """Every body the water acts on, with how much water it displaces."""

@@ -1,4 +1,5 @@
-"""The River's water: the pools themselves, splashes where parts hit them, and bubbles.
+"""The River's water and the Bog's mud: the pools themselves, splashes where parts hit them,
+and bubbles.
 
 The water is drawn twice: a deep body behind the vehicle that hides the basin floor, and a
 thin tint in front of it, so whatever is under the surface looks wet. The surface waves are
@@ -21,17 +22,33 @@ from torque.physics.terrain.pools import Pool
 
 Point = tuple[float, float]
 
-_DEEP: theme.Color = (28, 86, 112)
-_SHALLOW: theme.Color = (62, 146, 166)
-_FOAM: theme.Color = (214, 238, 240)
+
+@dataclass(frozen=True, slots=True)
+class _Look:
+    deep: theme.RGBA
+    """The body behind the vehicle."""
+    shallow: theme.Color
+    """Lighter fill near the surface, and the tint in front of the vehicle."""
+    tint: int
+    """Alpha of the tint in front: how much of a part under the surface shows."""
+    foam: theme.Color
+    wave: float
+    """Wave height, as a share of the water's."""
+
+
+_WATER = _Look((28, 86, 112, 236), (62, 146, 166), 70, (214, 238, 240), 1.0)
+_MUD = _Look((*theme.shade(theme.MUD, 0.8), 252), theme.MUD, 215, (176, 150, 118), 0.25)
+_MUD_SHEEN: theme.Color = (196, 206, 214)
+"""The sky reflected in wet mud."""
+_FOAM: theme.Color = _WATER.foam
 _WAVE_STEP_M = 0.35
 _MAX_DROPS = 260
 _GRAVITY = -9.81
 
 
-def _wave(x: float, t: float) -> float:
+def _wave(x: float, t: float, size: float = 1.0) -> float:
     """Height of the painted surface over the still water line."""
-    return 0.045 * math.sin(x * 2.1 - t * 2.4) + 0.03 * math.sin(x * 4.7 + t * 3.1)
+    return size * (0.045 * math.sin(x * 2.1 - t * 2.4) + 0.03 * math.sin(x * 4.7 + t * 3.1))
 
 
 def _wet_runs(terrain: TerrainStream, pool: Pool, x0: float, x1: float) -> list[list[Point]]:
@@ -63,7 +80,7 @@ def _shore(a: Point, b: Point, level: float) -> Point:
     return (a[0] + (b[0] - a[0]) * t, level)
 
 
-def _surface(run: list[Point], level: float, t: float) -> list[Point]:
+def _surface(run: list[Point], level: float, t: float, size: float) -> list[Point]:
     """The waving surface over a wet run, left to right."""
     xa, xb = run[0][0], run[-1][0]
     n = max(2, math.ceil((xb - xa) / _WAVE_STEP_M))
@@ -71,7 +88,7 @@ def _surface(run: list[Point], level: float, t: float) -> list[Point]:
     for i in range(n + 1):
         x = xa + (xb - xa) * i / n
         edge = min(1.0, (x - xa) / 0.6, (xb - x) / 0.6)
-        out.append((x, level + _wave(x, t) * max(0.0, edge)))
+        out.append((x, level + _wave(x, t * size, size) * max(0.0, edge)))
     return out
 
 
@@ -81,27 +98,34 @@ def draw_water(
     """Every pool in view: the deep body (``front`` False) or the tint and surface over it."""
     x0, x1 = camera.visible_x_range(margin_m=1.0)
     for pool in terrain.generator.pools_between(x0, x1):
+        look = _MUD if pool.mud else _WATER
         for run in _wet_runs(terrain, pool, x0, x1):
-            top = _surface(run, pool.level, t)
+            top = _surface(run, pool.level, t, look.wave)
             body = [camera.world_to_screen(x, y) for x, y in [*top, *reversed(run)]]
             if not front:
-                canvas.polygon(body, (*_DEEP, 236))
-                _draw_depth_bands(canvas, camera, run, top)
+                canvas.polygon(body, look.deep)
+                _draw_depth_bands(canvas, camera, run, top, look.shallow)
                 continue
-            canvas.polygon(body, (*_SHALLOW, 70))
+            canvas.polygon(body, (*look.shallow, look.tint))
             line = [camera.world_to_screen(x, y) for x, y in top]
-            canvas.polyline(line, max(1.5, camera.scale(0.05)), (*_FOAM, 200))
-            _draw_glints(canvas, camera, top, t)
+            canvas.polyline(line, max(1.5, camera.scale(0.05)), (*look.foam, 200))
+            if pool.mud:
+                _draw_glints(canvas, camera, top, 0.0, (*_MUD_SHEEN, 90), depth=0.035)
+                _draw_mud_blobs(canvas, camera, top, t)
+            else:
+                _draw_glints(canvas, camera, top, t, (*_FOAM, 150))
 
 
-def _draw_depth_bands(canvas: Canvas, camera: Camera, run: list[Point], top: list[Point]) -> None:
+def _draw_depth_bands(
+    canvas: Canvas, camera: Camera, run: list[Point], top: list[Point], color: theme.Color
+) -> None:
     """Lighter water near the surface, fading toward the bottom."""
     xs = [x for x, _ in run]
     floor = [_floor_at(run, xs, x) for x, _ in top]
     for depth, alpha in ((0.25, 70), (0.6, 40)):
         lower = [(x, max(y - depth, f)) for (x, y), f in zip(top, floor, strict=True)]
         poly = [*top, *reversed(lower)]
-        canvas.polygon([camera.world_to_screen(x, y) for x, y in poly], (*_SHALLOW, alpha))
+        canvas.polygon([camera.world_to_screen(x, y) for x, y in poly], (*color, alpha))
 
 
 def _floor_at(run: list[Point], xs: list[float], x: float) -> float:
@@ -110,15 +134,36 @@ def _floor_at(run: list[Point], xs: list[float], x: float) -> float:
     return ya + (yb - ya) * ((x - xa) / (xb - xa) if xb != xa else 0.0)
 
 
-def _draw_glints(canvas: Canvas, camera: Camera, top: list[Point], t: float) -> None:
-    """Short sun glints that drift along the surface."""
+def _draw_glints(
+    canvas: Canvas,
+    camera: Camera,
+    top: list[Point],
+    t: float,
+    color: theme.RGBA,
+    *,
+    depth: float = 0.06,
+) -> None:
+    """Short glints of sky that drift along the surface (still, on mud: ``t`` 0)."""
     width = max(1.0, camera.scale(0.03))
     for i, (x, y) in enumerate(top[1:-1], start=1):
         phase = math.sin(x * 1.3 + t * 1.7) + math.sin(x * 0.57 - t * 0.9)
         if phase > 1.35 and i + 1 < len(top):
-            a = camera.world_to_screen(x, y - 0.06)
-            b = camera.world_to_screen(top[i + 1][0], top[i + 1][1] - 0.06)
-            canvas.line(a, b, width, (*_FOAM, 150))
+            a = camera.world_to_screen(x, y - depth)
+            b = camera.world_to_screen(top[i + 1][0], top[i + 1][1] - depth)
+            canvas.line(a, b, width, color)
+
+
+def _draw_mud_blobs(canvas: Canvas, camera: Camera, top: list[Point], t: float) -> None:
+    """Slow bubbles swelling and popping on the mud."""
+    for x, y in top[1:-1]:
+        cell = math.floor(x * 1.7)
+        phase = (t * 0.35 + (cell * 0.618) % 1.0) % 1.0
+        if (cell * 7) % 5 or phase > 0.7:
+            continue
+        r = camera.scale(0.05 + 0.08 * phase)
+        center = camera.world_to_screen(x, y + 0.01)
+        canvas.circle(center, r, (*theme.shade(theme.MUD, 1.2), 230))
+        canvas.ring(center, r, (*_MUD.foam, 160))
 
 
 @dataclass
@@ -129,6 +174,7 @@ class _Drop:
     vy: float
     life: float
     size: float
+    color: theme.Color = _FOAM
     bubble: bool = False
     floor: float = 0.0
     """Bubbles burst here (the surface); drops vanish once they fall back below it."""
@@ -146,11 +192,11 @@ class Splashes:
     def update(
         self,
         dt: float,
-        splashes: list[tuple[float, float, float]],
+        splashes: list[tuple[float, float, float, bool]],
         diver: Point | None = None,
         surface: float | None = None,
     ) -> None:
-        """Move the spray; throw new spray for each ``(x, level, speed)`` splash, and let
+        """Move the spray; throw new spray for each ``(x, level, speed, mud)`` splash, and let
         bubbles rise from ``diver`` while it is under the ``surface``."""
         rng = self._rng
         for d in self.drops:
@@ -167,8 +213,9 @@ class Splashes:
             for d in self.drops
             if d.age < d.life and ((d.y < d.floor) if d.bubble else (d.vy > 0 or d.y > d.floor))
         ]
-        for x, level, speed in splashes:
+        for x, level, speed, mud in splashes:
             count = min(28, int(6 + speed * 3))
+            color = _MUD.shallow if mud else _FOAM
             for _ in range(count):
                 if len(self.drops) >= _MAX_DROPS:
                     break
@@ -181,6 +228,7 @@ class Splashes:
                         up,
                         rng.uniform(0.6, 1.2),
                         rng.uniform(0.03, 0.08),
+                        color,
                         floor=level,
                     )
                 )
@@ -208,6 +256,6 @@ class Splashes:
             center = camera.world_to_screen(d.x, d.y)
             radius = max(1.0, camera.scale(d.size))
             if d.bubble:
-                canvas.ring(center, radius, (*_FOAM, 200))
+                canvas.ring(center, radius, (*d.color, 200))
             else:
-                canvas.circle(center, radius, (*_FOAM, int(60 + 180 * fade)))
+                canvas.circle(center, radius, (*d.color, int(60 + 180 * fade)))
