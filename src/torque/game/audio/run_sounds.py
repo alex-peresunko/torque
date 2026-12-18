@@ -11,6 +11,7 @@ import math
 from torque.game.audio.engine import EngineVoice
 from torque.game.audio.mixer import Audio
 from torque.physics.session import EndReason, RunSession
+from torque.physics.storms import Strike, TargetKind
 from torque.physics.vehicle import Vehicle
 
 _THUD_MIN_NS = 15.0
@@ -87,6 +88,13 @@ class RunSounds:
             self.audio.play("refuel", 0.8)
         self._breaks()
         self._run_delayed(dt)
+
+    def strike(self, strike: Strike) -> None:
+        """Thunder for a bolt, louder the closer it hit; a pop if it burst a balloon."""
+        distance = abs(strike.hit[0] - self.session.vehicle.position[0])
+        self.audio.play("thunder", max(0.35, 1.0 - distance / 40.0))
+        if strike.target is TargetKind.BALLOON:
+            self.audio.play("pop", 0.9)
 
     def zone_entered(self) -> None:
         self.audio.play("chime", 0.6)

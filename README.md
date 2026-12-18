@@ -106,6 +106,12 @@ ground you barely feel it; higher up it grows to full strength at 10 m and half 
 by 25 m. Balloons and wings catch it most, so a floating or flying vehicle gets pushed back
 while a heavy ground vehicle keeps rolling. The HUD shows the wind where the driver is.
 
+**Storm clouds** hang 5.5–8 m over some zones (always one in the first Rock Field, never in
+rests or caves). Each one flickers for about a second, then throws lightning at the highest
+thing under it, down to 2 m below the cloud: a balloon it hits bursts, and the shock burns a
+fifth of the battery (two fifths if it hits the frame). Driving on the ground keeps you out
+of reach; floating or flying under a storm does not.
+
 **Fuel boxes** (green battery crates) sit just past every zone sign. Drive any part of the
 vehicle through one to refill the battery to full; the HUD shows how far the next one is. An
 efficient vehicle reaches each box with energy to spare, so only a wasteful one (thrusters,

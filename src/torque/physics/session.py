@@ -16,6 +16,7 @@ from torque.domain.parts import DEFAULT_CATALOG, Catalog
 from torque.domain.validation import has_errors, validate
 from torque.physics.factory import VehicleFactory
 from torque.physics.pickups import FuelBox, FuelBoxes
+from torque.physics.storms import Storms, Strike
 from torque.physics.terrain import TerrainGenerator, TerrainStream
 from torque.physics.vehicle import Vehicle
 from torque.physics.wind import STILL_AIR, Wind
@@ -114,6 +115,9 @@ class RunSession:
         self.terrain.update(0.0)
         self.fuel = FuelBoxes(self.terrain.generator, config.rules)
         self.wind = Wind(seed, self.terrain.generator.plan)
+        self.storms = Storms(self.terrain.generator)
+        self.strikes: list[Strike] = []
+        """Lightning strikes since the last :meth:`take_strikes`."""
         self.vehicle: Vehicle = VehicleFactory(catalog).build(
             design,
             self.world.space,
@@ -241,6 +245,7 @@ class RunSession:
         self.vehicle.after_step(self.world.dt)
         self.steps += 1
         self._collect_fuel()
+        self._weather_storms()
         x = self.vehicle.position[0]
         self._max_x = max(self._max_x, x)
         self.terrain.update(x)
@@ -326,6 +331,17 @@ class RunSession:
             self._core_hit = True
             self._core_hit_roof = True
         return True
+
+    def _weather_storms(self) -> None:
+        t1 = self.world.time
+        strikes = self.storms.step(t1 - self.world.dt, t1, self.vehicle)
+        if strikes and len(self.strikes) < _MAX_IMPACTS:
+            self.strikes.extend(strikes)
+
+    def take_strikes(self) -> list[Strike]:
+        """Return and clear the lightning strikes since the last call (for sound, effects)."""
+        strikes, self.strikes = self.strikes, []
+        return strikes
 
     def _collect_fuel(self) -> None:
         taken = self.fuel.collect(self.vehicle.part_positions())

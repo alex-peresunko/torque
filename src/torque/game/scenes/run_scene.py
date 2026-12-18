@@ -39,6 +39,7 @@ from torque.game.render.hud import (
     trick_popup,
 )
 from torque.game.render.sparks import Sparks
+from torque.game.render.storm_fx import StormFx
 from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.ui import theme
 from torque.game.ui.clipboard import copy_text
@@ -56,6 +57,9 @@ from torque.physics.wind import zone_wind
 
 _LOOK_AHEAD_M = 3.0
 _VIEW_MARGIN = 0.3
+_STORM_LOOK_M = 10.0
+"""The view rises to show a storm cloud this close (plus some sway) to the driver."""
+_STORM_RAISE_M = 2.8
 """The driver never gets closer to a screen edge than this fraction of the half-view."""
 _GHOST_ALPHA = 105
 _CRASH_S = 3.0
@@ -152,8 +156,11 @@ class RunScene(Scene):
         self.dust = Dust(self.seed)
         self.sparks = Sparks(self.seed)
         self.gusts = Gusts(self.seed)
+        self.storm_fx = StormFx(self.seed)
         self.shake = 0.0
         """Camera shake amplitude, metres; decays each frame."""
+        self._sky_look = 0.0
+        """0..1: how far the view has risen to show a storm cloud."""
         self._shake_t = 0.0
         self.poses = PoseHistory(self.session.world.space)
         self.ghost_poses = (
@@ -296,6 +303,10 @@ class RunScene(Scene):
             dt * speed * scale if steps else 0.0, self.session.vehicle, self.sounds.last_impact
         )
         self.gusts.update(dt * speed * scale, self.session.vehicle.air, self.camera)
+        strikes = self.session.take_strikes()
+        for strike in strikes:
+            self.sounds.strike(strike)
+        self.storm_fx.update(dt * speed * scale, strikes, self.session.vehicle)
         x, y = self.poses.position(self.session.vehicle.core.body, self.stepper.alpha)
         # the camera eases over simulated time, so it keeps up when fast-forwarding
         if self.crash_age is not None:
@@ -303,7 +314,9 @@ class RunScene(Scene):
             self.camera.follow((x, y), dt * 2.0)
         else:
             self.camera.follow(
-                (x + _LOOK_AHEAD_M, y + 0.5), dt * speed, velocity=self.session.vehicle.velocity
+                (x + _LOOK_AHEAD_M, y + 0.5 + self._storm_look(x, dt)),
+                dt * speed,
+                velocity=self.session.vehicle.velocity,
             )
         self.camera.keep_in_view((x, y), margin=_VIEW_MARGIN)
 
@@ -367,6 +380,13 @@ class RunScene(Scene):
         if self.modal is not None:
             self.modal.draw(canvas, fonts)
 
+    def _storm_look(self, x: float, dt: float) -> float:
+        """How far to raise the view so a storm cloud near the driver is in sight (m)."""
+        near = self.session.storms.clouds_between(x - _STORM_LOOK_M, x + _STORM_LOOK_M + 6.0)
+        target = 1.0 if near else 0.0
+        self._sky_look += (target - self._sky_look) * (1.0 - math.exp(-1.5 * dt))
+        return self._sky_look * _STORM_RAISE_M
+
     def _update_shake(self, dt: float) -> None:
         hit = self.sounds.last_impact
         if hit > _SHAKE_FROM_NS:
@@ -407,6 +427,7 @@ class RunScene(Scene):
             canvas, self.camera, terrain, self.ctx.fonts, self.start_x, best_m=self.best_m
         )
         draw_fuel_boxes(canvas, self.camera, self.session.fuel)
+        self.storm_fx.draw_clouds(canvas, self.camera, self.session.storms, self.session.time)
         if self.ghost is not None and self.ghost_poses is not None:
             with self.ghost_poses.blended(self.stepper.alpha):
                 self._draw_ghost(canvas)
@@ -414,9 +435,12 @@ class RunScene(Scene):
         with self.poses.blended(self.stepper.alpha):
             draw_vehicle(canvas, self.camera, self.session.vehicle, terrain.generator.height)
         self.sparks.draw(canvas, self.camera)
+        self.storm_fx.draw_pops(canvas, self.camera)
+        self.storm_fx.draw_bolts(canvas, self.camera)
         self.gusts.draw(canvas, self.camera)
         canvas.post_process(sun_position(canvas.get_size()))
         canvas.vignette()
+        self.storm_fx.draw_flash(canvas)
 
     def _draw_ghost(self, canvas: Canvas) -> None:
         assert self.ghost is not None and self.challenge is not None

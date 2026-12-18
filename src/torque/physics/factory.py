@@ -95,7 +95,10 @@ class VehicleFactory:
         hinges = {h.id: self._make_hinge(space, h, links) for h in design.hinges}
         balloon = self.catalog.balloon
         balloons = {
-            b.id: BalloonPart(b.id, b.node, balloon.lift, balloon.drag_k) for b in design.balloons
+            b.id: BalloonPart(
+                b.id, b.node, balloon.lift, balloon.drag_k, balloon.string_m + balloon.radius_m
+            )
+            for b in design.balloons
         }
         gyros = {g.id: self._make_gyro(space, g, links[g.link]) for g in design.gyros}
 

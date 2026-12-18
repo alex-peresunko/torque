@@ -122,6 +122,8 @@ class BalloonPart:
     node_id: int
     lift: float
     drag_k: float
+    reach: float = 1.2
+    """Height of the balloon's centre over its node, on its string."""
 
 
 @dataclass(slots=True, eq=False)
@@ -198,6 +200,8 @@ class Vehicle:
         self.thrusters = thrusters or {}
         self.hinges = hinges or {}
         self.balloons = balloons or {}
+        self.popped: list[tuple[int, tuple[float, float]]] = []
+        """Balloons burst so far, with where they were (for effects)."""
         self.gyros = gyros or {}
         self.thrust = False
         """True while the thrust key is held."""
@@ -267,6 +271,26 @@ class Vehicle:
         gained = max(0.0, fraction) * self.battery_capacity_j
         self.energy_j = min(self.battery_capacity_j, self.energy_j + gained)
         self._apply_motor_commands()
+
+    def drain(self, fraction: float) -> None:
+        """Burn ``fraction`` of the battery's capacity (a lightning strike), down to empty."""
+        self.energy_j = max(0.0, self.energy_j - fraction * self.battery_capacity_j)
+        self._apply_motor_commands()
+
+    def balloon_tops(self) -> dict[int, tuple[float, float]]:
+        """Where each balloon floats: straight over its node, at the end of its string."""
+        out: dict[int, tuple[float, float]] = {}
+        for b in self.balloons.values():
+            p = self.nodes[b.node_id].body.position
+            out[b.balloon_id] = (p.x, p.y + b.reach)
+        return out
+
+    def pop_balloon(self, balloon_id: int) -> None:
+        """Burst a balloon: its lift is gone for the rest of the run."""
+        balloon = self.balloons.pop(balloon_id, None)
+        if balloon is not None:
+            p = self.nodes[balloon.node_id].body.position
+            self.popped.append((balloon_id, (p.x, p.y + balloon.reach)))
 
     def round_parts(self) -> list[tuple[pymunk.Body, float]]:
         """Every node and wheel body with its collision radius, core first."""

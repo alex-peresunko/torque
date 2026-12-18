@@ -282,6 +282,25 @@ def crash() -> Signal:
     return normalise(mix((burst, 1.0), (low, 1.0), (debris, 0.4), offset=(0, 0, 0.06)), 0.95)
 
 
+def thunder() -> Signal:
+    """A lightning strike close by: a sharp crack, then a long rolling rumble."""
+    crack = envelope(highpass(noise(0.12, 21), 1_800), 0.0005, 0.03)
+    snap_ = envelope(lowpass(noise(0.25, 22), 4_000), 0.001, 0.05)
+    rumble = envelope(lowpass(noise(2.2, 23), (900, 120)), 0.02, 0.7, power=1.4)
+    boom = envelope(tone((60, 28), 1.4, curve=0.5), 0.01, 0.45)
+    return normalise(
+        mix((crack, 1.4), (snap_, 1.0), (rumble, 1.1), (boom, 0.8), offset=(0, 0.005, 0.06, 0.04)),
+        0.95,
+    )
+
+
+def pop() -> Signal:
+    """A balloon bursting: a short bright bang."""
+    bang = envelope(lowpass(noise(0.08, 31), 6_000), 0.0003, 0.012)
+    body = envelope(tone((240, 110), 0.08), 0.0005, 0.02)
+    return normalise(mix((bang, 1.2), (body, 0.5)), 0.85)
+
+
 def power_down() -> Signal:
     sweep = tone((420, 60), 0.9, triangle, curve=0.5)
     return normalise(envelope(lowpass(sweep, 1_400), 0.01, 0.4), 0.6)
@@ -348,6 +367,8 @@ ONE_SHOTS: dict[str, Callable[[], Signal]] = {
     "fanfare": fanfare,
     "trick": trick,
     "refuel": refuel,
+    "thunder": thunder,
+    "pop": pop,
 }
 """Sounds played once per event."""
 
