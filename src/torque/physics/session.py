@@ -14,6 +14,7 @@ from torque.domain.design import VehicleDesign
 from torque.domain.inputs import InputEvent, InputKind
 from torque.domain.parts import DEFAULT_CATALOG, Catalog
 from torque.domain.validation import has_errors, validate
+from torque.physics.birds import Birds, Peck
 from torque.physics.factory import VehicleFactory
 from torque.physics.pickups import FuelBox, FuelBoxes
 from torque.physics.storms import Storms, Strike
@@ -117,6 +118,9 @@ class RunSession:
         self.wind = Wind(seed, self.terrain.generator.plan)
         self.storms = Storms(self.terrain.generator)
         self.strikes: list[Strike] = []
+        self.birds = Birds(self.terrain.generator)
+        self.pecks: list[Peck] = []
+        """Balloons burst by birds since the last :meth:`take_pecks`."""
         """Lightning strikes since the last :meth:`take_strikes`."""
         self.vehicle: Vehicle = VehicleFactory(catalog).build(
             design,
@@ -245,7 +249,7 @@ class RunSession:
         self.vehicle.after_step(self.world.dt)
         self.steps += 1
         self._collect_fuel()
-        self._weather_storms()
+        self._weather_sky()
         x = self.vehicle.position[0]
         self._max_x = max(self._max_x, x)
         self.terrain.update(x)
@@ -332,11 +336,20 @@ class RunSession:
             self._core_hit_roof = True
         return True
 
-    def _weather_storms(self) -> None:
+    def _weather_sky(self) -> None:
+        """Storms and birds: whatever in the sky can hurt the vehicle this step."""
         t1 = self.world.time
         strikes = self.storms.step(t1 - self.world.dt, t1, self.vehicle)
         if strikes and len(self.strikes) < _MAX_IMPACTS:
             self.strikes.extend(strikes)
+        pecks = self.birds.step(t1, self.vehicle)
+        if pecks and len(self.pecks) < _MAX_IMPACTS:
+            self.pecks.extend(pecks)
+
+    def take_pecks(self) -> list[Peck]:
+        """Return and clear the balloons birds burst since the last call (for sound)."""
+        pecks, self.pecks = self.pecks, []
+        return pecks
 
     def take_strikes(self) -> list[Strike]:
         """Return and clear the lightning strikes since the last call (for sound, effects)."""

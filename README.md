@@ -112,6 +112,11 @@ thing under it, down to 2 m below the cloud: a balloon it hits bursts, and the s
 fifth of the battery (two fifths if it hits the frame). Driving on the ground keeps you out
 of reach; floating or flying under a storm does not.
 
+**Birds** fly in flocks 3–8 m over many zones (always over the first Rolling Hills, never
+in caves), sweeping back and forth. A bird that flies into a balloon bursts it. They ignore
+everything else, but a low flock can reach the balloons of a car that only uses them to
+lighten itself.
+
 **Fuel boxes** (green battery crates) sit just past every zone sign. Drive any part of the
 vehicle through one to refill the battery to full; the HUD shows how far the next one is. An
 efficient vehicle reaches each box with energy to spare, so only a wasteful one (thrusters,

@@ -301,6 +301,18 @@ def pop() -> Signal:
     return normalise(mix((bang, 1.2), (body, 0.5)), 0.85)
 
 
+def caw() -> Signal:
+    """A bird's harsh call: two rasping squawks."""
+
+    def squawk(seed: int, length: float) -> Signal:
+        voice = tone((820, 560), length, saw, curve=0.7)
+        rasp = lowpass(noise(length, seed), 2_400)
+        body = [v * (0.6 + 0.4 * r) for v, r in zip(voice, rasp, strict=False)]
+        return envelope(resonate(body, 1_300, 500), 0.01, length * 0.4)
+
+    return normalise(mix((squawk(41, 0.16), 1.0), (squawk(42, 0.2), 0.9), offset=(0, 0.22)), 0.6)
+
+
 def power_down() -> Signal:
     sweep = tone((420, 60), 0.9, triangle, curve=0.5)
     return normalise(envelope(lowpass(sweep, 1_400), 0.01, 0.4), 0.6)
@@ -369,6 +381,7 @@ ONE_SHOTS: dict[str, Callable[[], Signal]] = {
     "refuel": refuel,
     "thunder": thunder,
     "pop": pop,
+    "caw": caw,
 }
 """Sounds played once per event."""
 

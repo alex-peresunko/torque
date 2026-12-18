@@ -11,6 +11,7 @@ from torque.domain.design import VehicleDesign
 from torque.domain.sharing import Challenge, encode_challenge
 from torque.game.audio.run_sounds import RunSounds
 from torque.game.render.backdrop import Backdrop, scenery_at, sun_position
+from torque.game.render.birds_fx import draw_birds
 from torque.game.render.camera import Camera
 from torque.game.render.canvas import Canvas, Frozen
 from torque.game.render.draw import (
@@ -57,9 +58,11 @@ from torque.physics.wind import zone_wind
 
 _LOOK_AHEAD_M = 3.0
 _VIEW_MARGIN = 0.3
-_STORM_LOOK_M = 10.0
-"""The view rises to show a storm cloud this close (plus some sway) to the driver."""
-_STORM_RAISE_M = 2.8
+_SKY_LOOK_M = 10.0
+"""The view rises to show a storm cloud or a flock this close to the driver."""
+_HIGH_FLOCK_M = 4.5
+"""Flocks flying higher than this over the hills are worth raising the view for."""
+_SKY_RAISE_M = 2.8
 """The driver never gets closer to a screen edge than this fraction of the half-view."""
 _GHOST_ALPHA = 105
 _CRASH_S = 3.0
@@ -160,7 +163,7 @@ class RunScene(Scene):
         self.shake = 0.0
         """Camera shake amplitude, metres; decays each frame."""
         self._sky_look = 0.0
-        """0..1: how far the view has risen to show a storm cloud."""
+        """0..1: how far the view has risen to show a storm cloud or a flock."""
         self._shake_t = 0.0
         self.poses = PoseHistory(self.session.world.space)
         self.ghost_poses = (
@@ -314,7 +317,7 @@ class RunScene(Scene):
             self.camera.follow((x, y), dt * 2.0)
         else:
             self.camera.follow(
-                (x + _LOOK_AHEAD_M, y + 0.5 + self._storm_look(x, dt)),
+                (x + _LOOK_AHEAD_M, y + 0.5 + self._sky_raise(x, dt)),
                 dt * speed,
                 velocity=self.session.vehicle.velocity,
             )
@@ -380,12 +383,18 @@ class RunScene(Scene):
         if self.modal is not None:
             self.modal.draw(canvas, fonts)
 
-    def _storm_look(self, x: float, dt: float) -> float:
-        """How far to raise the view so a storm cloud near the driver is in sight (m)."""
-        near = self.session.storms.clouds_between(x - _STORM_LOOK_M, x + _STORM_LOOK_M + 6.0)
+    def _sky_raise(self, x: float, dt: float) -> float:
+        """How far to raise the view so a storm cloud or high flock near the driver is in
+        sight (m)."""
+        lo, hi = x - _SKY_LOOK_M, x + _SKY_LOOK_M + 6.0
+        session = self.session
+        near = bool(session.storms.clouds_between(lo, hi)) or any(
+            f.height > _HIGH_FLOCK_M and lo <= f.center_x(session.time) <= hi
+            for f in session.birds.flocks_between(lo, hi)
+        )
         target = 1.0 if near else 0.0
         self._sky_look += (target - self._sky_look) * (1.0 - math.exp(-1.5 * dt))
-        return self._sky_look * _STORM_RAISE_M
+        return self._sky_look * _SKY_RAISE_M
 
     def _update_shake(self, dt: float) -> None:
         hit = self.sounds.last_impact
@@ -435,6 +444,7 @@ class RunScene(Scene):
         with self.poses.blended(self.stepper.alpha):
             draw_vehicle(canvas, self.camera, self.session.vehicle, terrain.generator.height)
         self.sparks.draw(canvas, self.camera)
+        draw_birds(canvas, self.camera, self.session.birds, self.session.time)
         self.storm_fx.draw_pops(canvas, self.camera)
         self.storm_fx.draw_bolts(canvas, self.camera)
         self.gusts.draw(canvas, self.camera)
