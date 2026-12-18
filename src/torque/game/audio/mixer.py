@@ -6,14 +6,23 @@ same interface, so scenes never need to check.
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from functools import cache
 
+import numpy as np
 import pygame
 
 from torque.config import AudioConfig
 from torque.game.audio import synth
 
 _ONE_SHOT_CHANNELS = 16
+STREAMS = ("engine",)
+"""Sounds rendered live in chunks (see :meth:`Audio.stream`)."""
+CHUNK = 1024
+"""Samples per streamed chunk (~46 ms at 22 kHz): one plays while the next waits."""
+
+Render = Callable[[int], np.ndarray]
 
 
 class Audio:
@@ -23,6 +32,11 @@ class Audio:
         self._sounds: dict[str, pygame.mixer.Sound] = {}
         self._loops: dict[str, pygame.mixer.Channel] = {}
         self._levels: dict[str, float] = {}
+        self._streams: dict[str, pygame.mixer.Channel] = {}
+        self._stream_levels: dict[str, float] = {}
+        self._runs_out: dict[str, float] = {}
+        """When each stream's submitted audio should end (perf_counter seconds)."""
+        self._format = (synth.RATE, 1)
         self.available = self._start()
 
     def _start(self) -> bool:
@@ -35,17 +49,27 @@ class Audio:
         if init is None:
             return False
         freq, _size, channels = init
-        pygame.mixer.set_num_channels(len(synth.LOOPS) + _ONE_SHOT_CHANNELS)
-        pygame.mixer.set_reserved(len(synth.LOOPS))
+        self._format = (freq, channels)
+        reserved = len(synth.LOOPS) + len(STREAMS)
+        pygame.mixer.set_num_channels(reserved + _ONE_SHOT_CHANNELS)
+        pygame.mixer.set_reserved(reserved)
         for name in synth.ONE_SHOTS:
             self._sounds[name] = pygame.mixer.Sound(buffer=_pcm(name, freq, channels))
         for index, name in enumerate(synth.LOOPS):
             self._sounds[name] = pygame.mixer.Sound(buffer=_pcm(name, freq, channels))
             self._loops[name] = pygame.mixer.Channel(index)
             self._levels[name] = 0.0
+        for index, name in enumerate(STREAMS, start=len(synth.LOOPS)):
+            self._streams[name] = pygame.mixer.Channel(index)
+            self._stream_levels[name] = 0.0
         return True
 
     # ---- control -------------------------------------------------------------------------
+
+    @property
+    def rate(self) -> int:
+        """Samples per second the device plays (what streamed sounds must be rendered at)."""
+        return self._format[0]
 
     @property
     def volume(self) -> float:
@@ -56,6 +80,8 @@ class Audio:
         self.muted = not self.muted
         for name, level in self._levels.items():
             self._apply_loop(name, level)
+        for name, level in self._stream_levels.items():
+            self._streams[name].set_volume(level * self.volume)
         return not self.muted
 
     def play(self, name: str, volume: float = 1.0) -> None:
@@ -75,10 +101,47 @@ class Audio:
         self._levels[name] = level
         self._apply_loop(name, level)
 
+    def stream(self, name: str, render: Render, level: float) -> None:
+        """Keep the live sound ``name`` playing at ``level``: call once a frame. Whenever its
+        channel has no chunk waiting, ``render(CHUNK)`` makes the next one (floats in
+        [-1, 1] at :attr:`rate`), queued to follow the current one without a gap."""
+        channel = self._streams.get(name)
+        if channel is None:
+            return
+        level = max(0.0, min(1.0, level))
+        self._stream_levels[name] = level
+        channel.set_volume(level * self.volume)
+        now = time.perf_counter()
+        if not channel.get_busy():
+            if now < self._runs_out.get(name, 0.0) - 0.01:
+                # not silent: pygame is handing over to the queued chunk on the audio
+                # thread (it waits for Python's lock). Restarting now would cut it off.
+                return
+            # (re)starting: a longer first chunk covers a slow frame, like a run's first
+            channel.play(self._chunk(render, CHUNK * 4))
+            channel.queue(self._chunk(render, CHUNK))
+            self._runs_out[name] = now + CHUNK * 5 / self.rate
+        elif channel.get_queue() is None:
+            channel.queue(self._chunk(render, CHUNK))
+            self._runs_out[name] = max(self._runs_out.get(name, now), now) + CHUNK / self.rate
+
     def stop_loops(self) -> None:
+        """Silence every looping and streamed sound."""
         for name, channel in self._loops.items():
             channel.stop()
             self._levels[name] = 0.0
+        for name, channel in self._streams.items():
+            channel.stop()
+            self._stream_levels[name] = 0.0
+            self._runs_out[name] = 0.0
+
+    def _chunk(self, render: Render, n: int) -> pygame.mixer.Sound:
+        samples = np.clip(render(n), -1.0, 1.0)
+        pcm = (samples * 32_000).astype(np.int16)
+        channels = self._format[1]
+        if channels > 1:
+            pcm = np.repeat(pcm, channels)
+        return pygame.mixer.Sound(buffer=pcm.tobytes())
 
     def _apply_loop(self, name: str, level: float) -> None:
         channel = self._loops[name]

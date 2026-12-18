@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 
+from torque.game.audio.engine import EngineVoice
 from torque.game.audio.mixer import Audio
 from torque.physics.session import EndReason, RunSession
 
@@ -23,19 +24,8 @@ _ENDINGS = {
 }
 
 
-_ENGINE_LAYERS = ("engine_idle", "engine_low", "engine_mid", "engine_high")
-"""Engine loops from idle to full revs; pygame can't pitch-shift, so revs cross-fade them."""
-
-
-def _crossfade(position: float, count: int) -> list[float]:
-    """Equal-power gains for ``count`` layers at ``position`` in [0, 1] (0 = first layer)."""
-    x = max(0.0, min(1.0, position)) * (count - 1)
-    lower = min(int(x), count - 2)
-    t = x - lower
-    gains = [0.0] * count
-    gains[lower] = math.cos(t * math.pi / 2)
-    gains[lower + 1] = math.sin(t * math.pi / 2)
-    return gains
+ENGINE_LEVEL = 0.85
+"""Channel volume of the engine; its loudness under load is part of the synthesis."""
 
 
 class RunSounds:
@@ -50,7 +40,11 @@ class RunSounds:
         self._actuators_on = session.vehicle.actuators_on
         self._delayed: list[tuple[float, str, float]] = []
         audio.stop_loops()
-        audio.play("start", 0.8)
+        motors = any(w.motor is not None for w in session.vehicle.wheels.values())
+        # a motorised vehicle's engine cranks and catches; others just get a cue
+        self.engine = EngineVoice(audio.rate) if motors else None
+        if self.engine is None:
+            audio.play("start", 0.8)
 
     def update(self, dt: float) -> None:
         session = self.session
@@ -60,7 +54,7 @@ class RunSounds:
             self._run_delayed(dt)
             return
         vehicle = session.vehicle
-        self._engine(dt)
+        self._engine()
         thrusting = any(t.firing for t in vehicle.thrusters.values())
         self._loop("thrust", 0.9 if thrusting else 0.0, dt, rate=14.0)
         self._loop("whir", 0.5 if vehicle.actuators_moving() else 0.0, dt, rate=20.0)
@@ -86,23 +80,21 @@ class RunSounds:
 
     # ---- internals -----------------------------------------------------------------------
 
-    def _engine(self, dt: float) -> None:
+    def _engine(self) -> None:
+        engine = self.engine
+        if engine is None:
+            return
         vehicle = self.session.vehicle
         driven = [w for w in vehicle.wheels.values() if w.motor is not None]
-        if driven:
-            spin = sum(
-                abs(w.body.angular_velocity - w.motor.a.angular_velocity) / max(w.max_rate, 1e-6)
-                for w in driven
-                if w.motor is not None
-            ) / len(driven)
-            load = abs(vehicle.throttle) if vehicle.has_energy else 0.0
-            # revs follow the wheels, but a loaded engine revs up even while stalled
-            rpm = min(1.0, max(spin, 0.35 * load))
-            level = 0.35 + 0.45 * load + 0.2 * rpm
-        else:
-            rpm, level = 0.0, 0.0
-        for name, gain in zip(_ENGINE_LAYERS, _crossfade(rpm, len(_ENGINE_LAYERS)), strict=True):
-            self._loop(name, level * gain, dt, rate=10.0)
+        spin = sum(
+            abs(w.body.angular_velocity - w.motor.a.angular_velocity) / max(w.max_rate, 1e-6)
+            for w in driven
+            if w.motor is not None
+        ) / max(1, len(driven))
+        load = abs(vehicle.throttle) if vehicle.has_energy else 0.0
+        # revs follow the wheels, but a loaded engine revs up even while the wheels are held
+        engine.set(min(1.0, max(spin, 0.35 * load)), load)
+        self.audio.stream("engine", engine.render, ENGINE_LEVEL)
 
     def _loop(self, name: str, target: float, dt: float, *, rate: float = 8.0) -> None:
         current = self._levels.get(name, 0.0)

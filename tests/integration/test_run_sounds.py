@@ -2,11 +2,14 @@
 
 from dataclasses import replace
 
+import numpy as np
+
 from tests.factories import make_buggy
 from tests.integration.sim import FLAT
 from torque.config import AudioConfig, Config
 from torque.domain.parts import DEFAULT_CATALOG
-from torque.game.audio.mixer import Audio
+from torque.game.audio.engine import IDLE_RPM
+from torque.game.audio.mixer import CHUNK, Audio, Render
 from torque.game.audio.run_sounds import RunSounds
 from torque.physics.session import RunSession
 
@@ -20,9 +23,14 @@ class Recorder(Audio):
         self.available = False
         self.played: list[str] = []
         self.loops: dict[str, float] = {}
+        self.streamed: dict[str, int] = {}
+        self._format = (22_050, 1)
         self._sounds = {}
         self._loops = {}
         self._levels = {}
+        self._streams = {}
+        self._stream_levels = {}
+        self._runs_out = {}
 
     def play(self, name: str, volume: float = 1.0) -> None:
         self.played.append(name)
@@ -30,8 +38,14 @@ class Recorder(Audio):
     def set_loop(self, name: str, level: float) -> None:
         self.loops[name] = level
 
+    def stream(self, name: str, render: Render, level: float) -> None:
+        if level > 0.0:
+            render(CHUNK)
+            self.streamed[name] = self.streamed.get(name, 0) + 1
+
     def stop_loops(self) -> None:
         self.loops = dict.fromkeys(self.loops, 0.0)
+        self.streamed.clear()
 
 
 def _drive(session: RunSession, sounds: RunSounds, seconds: float) -> None:
@@ -41,18 +55,28 @@ def _drive(session: RunSession, sounds: RunSounds, seconds: float) -> None:
         sounds.update(1 / 60)
 
 
-def test_engine_runs_while_driving_and_stops_at_the_end() -> None:
+def test_engine_cranks_runs_while_driving_and_stops_at_the_end() -> None:
     audio = Recorder()
     session = RunSession(make_buggy(), 1, CFG)
     sounds = RunSounds(audio, session)
-    assert audio.played == ["start"]
+    assert audio.played == []  # no canned cue: the engine itself starts
+    assert sounds.engine is not None and not sounds.engine.running
     _drive(session, sounds, 2.0)
-    engine = sum(v for k, v in audio.loops.items() if k.startswith("engine"))
-    assert engine > 0.3
+    assert audio.streamed["engine"] == 120  # once a frame
+    assert sounds.engine.running
+    assert sounds.engine.rpm > 1.3 * IDLE_RPM  # revving with the wheels
     assert audio.loops.get("thrust", 0.0) == 0.0
     session.abort()
     sounds.update(1 / 60)
+    assert audio.streamed == {}
     assert all(v == 0.0 for v in audio.loops.values())
+
+
+def test_a_vehicle_without_motors_has_no_engine() -> None:
+    audio = Recorder()
+    sounds = RunSounds(audio, RunSession(make_buggy(motors=False), 1, CFG))
+    assert sounds.engine is None
+    assert audio.played == ["start"]
 
 
 def test_thrust_loop_follows_the_key() -> None:
@@ -97,4 +121,5 @@ def test_audio_without_a_device_is_silent_but_safe() -> None:
     audio = Recorder()
     Audio.play(audio, "snap")  # the real implementation with no sounds loaded
     Audio.set_loop(audio, "thrust", 1.0)
+    Audio.stream(audio, "engine", np.zeros, 1.0)
     assert Audio.toggle_mute(audio) is False

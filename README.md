@@ -11,7 +11,9 @@ at startup, so the game ships no audio files.
 | ![Build mode](docs/screenshots/build.png) | ![Run mode](docs/screenshots/run.png) |
 
 The UI font is [Inter](https://github.com/rsms/inter), bundled under the SIL Open Font
-License (`src/torque/assets/fonts/OFL.txt`). All other art is drawn procedurally in code.
+License (`src/torque/assets/fonts/OFL.txt`). The engine sound is a recording, "Car Engine" by
+soumages on Pixabay (Pixabay Content License), trimmed to `src/torque/assets/sounds/engine.wav`.
+All other art and sound is made procedurally in code.
 
 ## Quick start
 
