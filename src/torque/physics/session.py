@@ -233,6 +233,18 @@ class RunSession:
         self.terrain.update(x)
         self._evaluate_end()
 
+    def aftermath_step(self) -> None:
+        """After the run has ended, keep the world moving for the show: parts still fall,
+        joints still snap. The result is already fixed and nothing here can change it."""
+        if not self.is_over:
+            return
+        self.vehicle.before_step(self.world.dt)
+        before = [(b.position.x, b.position.y) for b, _ in self._round_parts]
+        self.world.step()
+        self._undo_tunnelling(before)
+        self.vehicle.after_step(self.world.dt)
+        self.terrain.update(self.vehicle.position[0])
+
     def run_for(self, seconds: float) -> None:
         for _ in range(round(seconds / self.world.dt)):
             if self.is_over:

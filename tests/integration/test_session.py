@@ -129,3 +129,20 @@ def test_thrust_and_actuator_controls_reach_the_vehicle() -> None:
     session.set_thrust(True)
     assert not session.vehicle.thrust
     assert session.toggle_actuators()  # frozen once over
+
+
+def test_the_world_moves_on_after_the_end_without_changing_the_result() -> None:
+    session = RunSession(make_buggy(), seed=1, config=CFG)
+    session.run_for(1.0)
+    session._end(EndReason.CORE_HIT_GROUND)
+    result = session.result
+    steps = session.steps
+    x = session.vehicle.position[0]
+    for _ in range(60):
+        session.step()  # does nothing once over
+    assert session.vehicle.position[0] == x
+    for _ in range(60):
+        session.aftermath_step()
+    assert session.vehicle.position[0] != x  # still rolling for the show
+    assert session.result is result
+    assert session.steps == steps

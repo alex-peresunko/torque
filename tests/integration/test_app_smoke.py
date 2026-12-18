@@ -12,6 +12,7 @@ from torque.domain.design import LinkKind, VehicleDesign, WheelKind
 from torque.domain.parts import WheelSize
 from torque.game.scenes.build_scene import BuildScene
 from torque.game.scenes.run_scene import RunScene
+from torque.physics.session import EndReason
 
 
 @pytest.fixture
@@ -282,3 +283,54 @@ def test_building_a_new_scene_is_not_counted_as_game_time(
     app.run(max_frames=4)
     assert run_started
     assert run_started[0] < 0.05
+
+
+def _start_run(app: App) -> RunScene:
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    build.handle_event(key(pygame.K_RETURN))
+    run = app.scene
+    assert isinstance(run, RunScene)
+    frame(app, 30)
+    return run
+
+
+def test_a_crash_plays_in_slow_motion_before_the_results(app: App) -> None:
+    run = _start_run(app)
+    ppm = run.camera.ppm
+    run.session._end(EndReason.CORE_HIT_GROUND)
+    frame(app)
+    assert run.crash_age is not None
+    assert not run.showing_results
+    world_time = run.session.world.time
+    frame(app, 30)  # half a second of real time...
+    slow = run.session.world.time - world_time
+    assert 0.08 < slow < 0.2  # ...is about a quarter of that in the world
+    assert run.camera.ppm > ppm  # closing in
+
+    frame(app, 80)
+    assert run.showing_results
+    run.handle_event(key(pygame.K_r))
+    assert run.camera.ppm == ppm
+
+
+def test_a_click_skips_the_crash_slow_motion(app: App) -> None:
+    run = _start_run(app)
+    run.session._end(EndReason.CORE_HIT_GROUND)
+    frame(app)
+    run.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=(5, 5), button=1))
+    assert run.showing_results
+
+
+def test_a_snapping_part_briefly_slows_time(app: App) -> None:
+    run = _start_run(app)
+    vehicle = run.session.vehicle
+    link = next(lk for lk in vehicle.links.values() if lk.body is not None)
+    vehicle._break(link)
+    frame(app)
+    assert run.snap_age is not None
+    world_time = run.session.world.time
+    frame(app, 6)
+    assert run.session.world.time - world_time < 0.07  # 0.1 s at full speed
+    frame(app, 40)
+    assert run.snap_age is None

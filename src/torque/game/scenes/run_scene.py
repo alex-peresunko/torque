@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pygame
 
 from torque import __version__
@@ -39,16 +41,35 @@ from torque.game.ui.clipboard import copy_text
 from torque.game.ui.widgets import Button, TextPrompt, draw_pill
 from torque.physics.interpolation import PoseHistory
 from torque.physics.replay import ReplayDriver
-from torque.physics.session import FixedStepper, InvalidDesignError, RunSession, ThrottleMode
+from torque.physics.session import (
+    EndReason,
+    FixedStepper,
+    InvalidDesignError,
+    RunSession,
+    ThrottleMode,
+)
 from torque.physics.tricks import TrickTracker
 
 _LOOK_AHEAD_M = 3.0
 _VIEW_MARGIN = 0.3
 """The driver never gets closer to a screen edge than this fraction of the half-view."""
 _GHOST_ALPHA = 105
+_CRASH_S = 1.6
+"""Real seconds of slow motion after the driver hits the ground, before the results."""
+_CRASH_SCALE = 0.25
+_CRASH_ZOOM = 1.5
+_SNAP_S = 0.5
+"""Real seconds of the brief slow-down when a part snaps mid-run."""
+_SNAP_SCALE = 0.35
 _TOAST_S = 3.5
 SPEEDS = (1, 2, 4, 8)
 """Fast-forward levels cycled with F."""
+
+
+def _skips_slow_motion(event: pygame.event.Event) -> bool:
+    if event.type == pygame.MOUSEBUTTONDOWN:
+        return True
+    return event.type == pygame.KEYDOWN and event.key in (pygame.K_SPACE, pygame.K_RETURN)
 
 
 class RunScene(Scene):
@@ -71,6 +92,8 @@ class RunScene(Scene):
         size = (display.width, display.height)
         self.backdrop = Backdrop(size, seed)
         self.camera = Camera((0, 0, *size), display.pixels_per_metre)
+        self._crash_ppm: float | None = None
+        """The zoom before the crash camera moved in; restored on the next start."""
         self._manual = False
         self._results_bg: Frozen | None = None
         retry, share, build = results_buttons(results_card(size))
@@ -95,6 +118,12 @@ class RunScene(Scene):
         self._results_bg = None  # re-captured at the new size
 
     def _start(self) -> None:
+        if self._crash_ppm is not None:
+            self.camera.ppm = self._crash_ppm
+            self._crash_ppm = None
+        self.crash_age: float | None = None
+        """Real seconds since the crash slow motion began; None outside it."""
+        self.snap_age: float | None = None
         cfg = self.ctx.config
         self.session = RunSession(self.design, self.seed, cfg, self.ctx.catalog)
         self.sounds = RunSounds(self.ctx.audio, self.session)
@@ -125,6 +154,65 @@ class RunScene(Scene):
         self._results_bg = None
         self.zone = self.session.terrain.generator.zone_at(x)
         self.zone_age = 99.0
+        self._breaks = 0
+
+    @property
+    def showing_results(self) -> bool:
+        """The run is over and any crash slow motion has played out."""
+        return self.session.is_over and self.crash_age is None
+
+    def _time_scale(self, dt: float) -> float:
+        """Slow motion: deep after a crash, a short dip when a part snaps."""
+        if self.crash_age is not None:
+            self.crash_age += dt
+            if self.crash_age >= _CRASH_S:
+                self.crash_age = None
+                return 1.0
+            return _CRASH_SCALE
+        if self.snap_age is not None:
+            self.snap_age += dt
+            if self.snap_age >= _SNAP_S:
+                self.snap_age = None
+                return 1.0
+            # ease back to full speed over the second half
+            back = max(0.0, (self.snap_age - _SNAP_S * 0.5) / (_SNAP_S * 0.5))
+            return _SNAP_SCALE + (1.0 - _SNAP_SCALE) * back
+        return 1.0
+
+    def _simulate(self, steps: int) -> None:
+        """Take ``steps`` physics steps: the run, its ghost, tricks, and after a crash the
+        aftermath for the slow motion."""
+        for i in range(steps):
+            if i == steps - 1:  # frames are drawn between the last two steps
+                self.poses.snapshot()
+                if self.ghost_poses is not None:
+                    self.ghost_poses.snapshot()
+            if self.session.is_over:
+                if self.crash_age is not None:
+                    self.session.aftermath_step()
+                continue
+            self.session.step()
+            if self.ghost is not None and not self.session.is_over:
+                self.ghost.step()
+            if not self.session.is_over:
+                landed = self.tricks.step(self.session.world.dt)
+                if landed:
+                    self.popup = (trick_popup(landed), 0.0)
+                    self.sounds.trick(len(landed))
+
+    def _watch_for_drama(self) -> None:
+        """Start slow motion on a crash, or a dip when the vehicle breaks."""
+        session = self.session
+        breaks = session.vehicle.broken_count
+        if breaks > self._breaks and not session.is_over:
+            self.snap_age = 0.0
+        self._breaks = breaks
+        result = session.result
+        crashed = result is not None and result.reason is EndReason.CORE_HIT_GROUND
+        if crashed and not self.recorded:
+            self.crash_age = 0.0
+            self.snap_age = None
+            self._crash_ppm = self.camera.ppm
 
     # ---- events --------------------------------------------------------------------------
 
@@ -132,14 +220,17 @@ class RunScene(Scene):
         if self.modal is not None:
             self.modal.handle_event(event)
             return
-        if self.session.is_over and event.type == pygame.MOUSEBUTTONDOWN:
+        if self.crash_age is not None and _skips_slow_motion(event):
+            self.crash_age = None  # skip to the results
+            return
+        if self.showing_results and event.type == pygame.MOUSEBUTTONDOWN:
             for button in self.result_buttons:
                 if button.handle_event(event):
                     return
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_ESCAPE, pygame.K_b):
                 self.nav.open_build()
-            elif event.key == pygame.K_r or (event.key == pygame.K_SPACE and self.session.is_over):
+            elif event.key == pygame.K_r or (event.key == pygame.K_SPACE and self.showing_results):
                 self._start()
             elif event.key == pygame.K_m and not self.session.is_over:
                 mode = self.session.toggle_throttle_mode()
@@ -150,7 +241,7 @@ class RunScene(Scene):
                 self.ctx.audio.toggle_mute()
             elif event.key == pygame.K_f:
                 self.cycle_speed()
-            elif event.key == pygame.K_c and self.session.is_over:
+            elif event.key == pygame.K_c and self.showing_results:
                 self.share()
         elif event.type == pygame.MOUSEWHEEL:
             self.camera.zoom(1.1**event.y)
@@ -169,35 +260,31 @@ class RunScene(Scene):
         if self.modal is not None:
             return  # the run is over while the nickname prompt is open; nothing to simulate
         speed = self.ctx.prefs.speed
-        steps = self.stepper.consume(dt, speed)
-        for i in range(steps):
-            if i == steps - 1:  # frames are drawn between the last two steps
-                self.poses.snapshot()
-                if self.ghost_poses is not None:
-                    self.ghost_poses.snapshot()
-            self.session.step()
-            if self.ghost is not None and not self.session.is_over:
-                self.ghost.step()
-            if not self.session.is_over:
-                landed = self.tricks.step(self.session.world.dt)
-                if landed:
-                    self.popup = (trick_popup(landed), 0.0)
-                    self.sounds.trick(len(landed))
+        scale = self._time_scale(dt)
+        self._simulate(self.stepper.consume(dt * scale, speed))
         if self.popup is not None:
             self.popup = (self.popup[0], self.popup[1] + dt)
 
         terrain = self.session.terrain
+        self._watch_for_drama()
+        if self.crash_age is not None and self._crash_ppm is not None:
+            target = min(self.camera.zoom_limits[1], self._crash_ppm * _CRASH_ZOOM)
+            self.camera.ppm += (target - self.camera.ppm) * (1.0 - math.exp(-3.0 * dt))
         self.dust.update(
-            dt * speed,
+            dt * speed * scale,
             self.session.vehicle,
             terrain.generator.height,
             lambda x: dust_color(terrain, x),
         )
         x, y = self.poses.position(self.session.vehicle.core.body, self.stepper.alpha)
         # the camera eases over simulated time, so it keeps up when fast-forwarding
-        self.camera.follow(
-            (x + _LOOK_AHEAD_M, y + 0.5), dt * speed, velocity=self.session.vehicle.velocity
-        )
+        if self.crash_age is not None:
+            # close in on the driver instead of looking ahead
+            self.camera.follow((x, y), dt * 2.0)
+        else:
+            self.camera.follow(
+                (x + _LOOK_AHEAD_M, y + 0.5), dt * speed, velocity=self.session.vehicle.velocity
+            )
         self.camera.keep_in_view((x, y), margin=_VIEW_MARGIN)
 
         zone = self.session.terrain.generator.zone_at(self.session.vehicle.position[0])
@@ -220,7 +307,7 @@ class RunScene(Scene):
 
     def draw(self, canvas: Canvas) -> None:
         fonts = self.ctx.fonts
-        result = self.session.result
+        result = self.session.result if self.showing_results else None
         if result is not None and self._results_bg is not None and self._results_bg.owner is canvas:
             canvas.draw_frozen(self._results_bg)
         else:
