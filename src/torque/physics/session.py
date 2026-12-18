@@ -18,6 +18,7 @@ from torque.physics.factory import VehicleFactory
 from torque.physics.pickups import FuelBox, FuelBoxes
 from torque.physics.terrain import TerrainGenerator, TerrainStream
 from torque.physics.vehicle import Vehicle
+from torque.physics.wind import Wind
 from torque.physics.world import CollisionType, PhysicsWorld
 
 _MAX_IMPACTS = 64
@@ -103,6 +104,7 @@ class RunSession:
         self.terrain = TerrainStream(TerrainGenerator(seed, config.terrain), self.world.space)
         self.terrain.update(0.0)
         self.fuel = FuelBoxes(self.terrain.generator, config.rules)
+        self.wind = Wind(seed, self.terrain.generator.plan)
         self.vehicle: Vehicle = VehicleFactory(catalog).build(
             design,
             self.world.space,
@@ -221,6 +223,7 @@ class RunSession:
             return
         throttle = 1.0 if self.throttle_mode is ThrottleMode.AUTO else self.manual_throttle
         self.vehicle.set_throttle(throttle)
+        self._feel_wind()
         self.vehicle.before_step(self.world.dt)
         before = [(b.position.x, b.position.y) for b, _ in self._round_parts]
         self.world.step()
@@ -238,12 +241,19 @@ class RunSession:
         joints still snap. The result is already fixed and nothing here can change it."""
         if not self.is_over:
             return
+        self._feel_wind()
         self.vehicle.before_step(self.world.dt)
         before = [(b.position.x, b.position.y) for b, _ in self._round_parts]
         self.world.step()
         self._undo_tunnelling(before)
         self.vehicle.after_step(self.world.dt)
         self.terrain.update(self.vehicle.position[0])
+
+    def _feel_wind(self) -> None:
+        x = self.vehicle.position[0]
+        if self.config.terrain.wind:
+            ground = self.terrain.generator.height(x)
+            self.vehicle.air = self.wind.flow(x, ground, self.world.time)
 
     def run_for(self, seconds: float) -> None:
         for _ in range(round(seconds / self.world.dt)):

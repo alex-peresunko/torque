@@ -49,6 +49,9 @@ take bumps and jumps but snap joints on a hard landing from about 6 m.
 
 **Rules**
 - Budget: 1000.
+- Wind (see the README): balloons and wings use their speed through the air (vehicle
+  velocity minus wind) in their air forces; every other part is pushed with
+  0.5·size·|w|·w N, where size is a node's or wheel's diameter or 0.15 × a link's length.
 - The battery is shared and holds 300 kJ. Motors, hinges and gyros draw |torque × relative
   angular speed|, pistons |force × extension speed|, thrusters a flat 25 kW while firing. With an
   empty battery, pistons and hinges lock where they are.

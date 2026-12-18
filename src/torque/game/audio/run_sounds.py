@@ -11,6 +11,7 @@ import math
 from torque.game.audio.engine import EngineVoice
 from torque.game.audio.mixer import Audio
 from torque.physics.session import EndReason, RunSession
+from torque.physics.vehicle import Vehicle
 
 _THUD_MIN_NS = 15.0
 """Impacts below this impulse (N·s) are rolling noise, not worth a sound."""
@@ -19,6 +20,11 @@ _THUD_GAP_S = 0.09
 SLAM_NS = 60.0
 """A landing at least this hard (N·s) also slams: a deep boom under the thud."""
 _SLAM_FULL_NS = 110.0
+_WIND_QUIET_MS = 3.0
+"""Wind (m/s) at the driver below which the wind loop is silent."""
+_WIND_SPAN_MS = 9.0
+"""The wind loop rises to full over this much more wind."""
+_WIND_LOUDEST = 0.55
 _ENDINGS = {
     EndReason.CORE_HIT_GROUND: "crash",
     EndReason.FELL_APART: "crash",
@@ -29,6 +35,13 @@ _ENDINGS = {
 
 ENGINE_LEVEL = 0.85
 """Channel volume of the engine; its loudness under load is part of the synthesis."""
+
+
+def wind_level(vehicle: Vehicle) -> float:
+    """Loudness of the wind loop: silent in a light breeze, full in a strong gale."""
+    wx, wy = vehicle.air.at(vehicle.core.body.position.y)
+    speed = math.hypot(wx, wy)
+    return max(0.0, min(_WIND_LOUDEST, (speed - _WIND_QUIET_MS) / _WIND_SPAN_MS * _WIND_LOUDEST))
 
 
 class RunSounds:
@@ -63,6 +76,7 @@ class RunSounds:
         thrusting = any(t.firing for t in vehicle.thrusters.values())
         self._loop("thrust", 0.9 if thrusting else 0.0, dt, rate=14.0)
         self._loop("whir", 0.5 if vehicle.actuators_moving() else 0.0, dt, rate=20.0)
+        self._loop("wind", wind_level(vehicle), dt, rate=3.0)
         if vehicle.actuators_on != self._actuators_on:
             self._actuators_on = vehicle.actuators_on
             if vehicle.has_actuators:

@@ -22,6 +22,7 @@ from torque.game.render.draw import (
     dust_color,
 )
 from torque.game.render.dust import Dust
+from torque.game.render.gusts import Gusts
 from torque.game.render.hud import (
     Rival,
     TrickPopup,
@@ -50,6 +51,7 @@ from torque.physics.session import (
     ThrottleMode,
 )
 from torque.physics.tricks import TrickTracker
+from torque.physics.wind import zone_wind
 
 _LOOK_AHEAD_M = 3.0
 _VIEW_MARGIN = 0.3
@@ -148,6 +150,7 @@ class RunScene(Scene):
         self.stepper = FixedStepper(cfg.physics.dt, cfg.physics.max_substeps)
         self.dust = Dust(self.seed)
         self.sparks = Sparks(self.seed)
+        self.gusts = Gusts(self.seed)
         self.shake = 0.0
         """Camera shake amplitude, metres; decays each frame."""
         self._shake_t = 0.0
@@ -291,6 +294,7 @@ class RunScene(Scene):
         self.sparks.update(
             dt * speed * scale if steps else 0.0, self.session.vehicle, self.sounds.last_impact
         )
+        self.gusts.update(dt * speed * scale, self.session.vehicle.air, self.camera)
         x, y = self.poses.position(self.session.vehicle.core.body, self.stepper.alpha)
         # the camera eases over simulated time, so it keeps up when fast-forwarding
         if self.crash_age is not None:
@@ -342,7 +346,8 @@ class RunScene(Scene):
             speed=self.ctx.prefs.speed,
         )
         if result is None:
-            draw_zone_banner(canvas, fonts, self.zone, self.zone_age)
+            wind = zone_wind(self.seed, self.zone)
+            draw_zone_banner(canvas, fonts, self.zone, self.zone_age, wind)
             if self.popup is not None:
                 draw_trick_popup(canvas, fonts, *self.popup)
         if result is not None:
@@ -406,6 +411,7 @@ class RunScene(Scene):
         with self.poses.blended(self.stepper.alpha):
             draw_vehicle(canvas, self.camera, self.session.vehicle, terrain.generator.height)
         self.sparks.draw(canvas, self.camera)
+        self.gusts.draw(canvas, self.camera)
         canvas.post_process(sun_position(canvas.get_size()))
         canvas.vignette()
 

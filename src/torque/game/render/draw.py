@@ -1568,7 +1568,8 @@ def _draw_vehicle_balloons(canvas: Canvas, camera: Camera, vehicle: Vehicle) -> 
     for balloon in vehicle.balloons.values():
         body = vehicle.nodes[balloon.node_id].body
         p, v = body.position, body.velocity
-        balloons.append((balloon.balloon_id, (p.x, p.y), (v.x, v.y)))
+        wx, wy = vehicle.air.at(p.y)  # balloons lean with the air flowing past them
+        balloons.append((balloon.balloon_id, (p.x, p.y), (v.x - wx, v.y - wy)))
     _paint_balloons(canvas, camera, balloons, DEFAULT_CATALOG)
 
 

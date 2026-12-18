@@ -67,6 +67,8 @@ class TerrainConfig:
     amplitude_scale: float = 1.0
     """Global multiplier on hills and features (0 = flat ground, useful for tests)."""
     friction: float = 0.9
+    wind: bool = True
+    """Blow the zones' wind (off makes still air, useful for tests)."""
     keep_behind_m: float = 40.0
     generate_ahead_m: float = 80.0
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import pygame
@@ -22,6 +23,8 @@ from torque.game.ui.widgets import (
 from torque.physics.session import EndReason, RunResult, RunSession, ThrottleMode
 from torque.physics.terrain import Zone
 from torque.physics.tricks import Trick, TrickKind, TrickStats
+from torque.physics.vehicle import Vehicle
+from torque.physics.wind import WindLevel
 
 RUN_HINTS = [
     ("M", "auto / manual"),
@@ -32,6 +35,10 @@ RUN_HINTS = [
     ("F", "speed"),
     ("V", "sound"),
 ]
+_WIND_PILL_MS = 3.0
+"""Show the wind badge once the wind at the driver is at least this strong (m/s)."""
+_WIND_STRONG_MS = 8.0
+"""The badge turns to a warning from this wind speed (m/s)."""
 THRUST_HINT = ("Space", "thrust")
 ACTUATE_HINT = ("W", "pistons / hinges")
 
@@ -210,10 +217,22 @@ def _draw_badges(canvas: Canvas, fonts: theme.Fonts, session: RunSession, speed:
         pill = _place_pill(canvas, fonts, "THRUST", right, y, fill=theme.FLAME_OUTER)
         right -= pill.width + 8
 
+    wind = _wind_speed(vehicle)
+    if wind >= _WIND_PILL_MS:
+        tint = theme.WARN if wind >= _WIND_STRONG_MS else None
+        pill = _place_pill(canvas, fonts, f"WIND {wind:.0f} m/s", right, y, fill=tint)
+        right -= pill.width + 8
+
     broken = vehicle.broken_count
     if broken:
         text = f"{broken} PART{'S' if broken > 1 else ''} BROKEN"
         _place_pill(canvas, fonts, text, right, y, fill=theme.ERROR)
+
+
+def _wind_speed(vehicle: Vehicle) -> float:
+    """Wind speed (m/s) where the driver is."""
+    wx, wy = vehicle.air.at(vehicle.core.body.position.y)
+    return math.hypot(wx, wy)
 
 
 def _place_pill(
@@ -231,7 +250,7 @@ def _place_pill(
     rect.midright = (round(right), round(y))
     if fill is None:
         fill = theme.ACCENT if manual else theme.PANEL
-    text_color = theme.PANEL if fill == theme.ACCENT else theme.TEXT
+    text_color = theme.PANEL if fill in (theme.ACCENT, theme.WARN) else theme.TEXT
     canvas.drop_shadow(rect, rect.height // 2, blur=8, offset=(0, 3), alpha=70)
     return draw_pill(
         canvas, fonts.label, text, rect.center, fill, text_color=text_color, alpha=225, pad=(12, 6)
@@ -379,7 +398,13 @@ def _draw_hint_bar(canvas: Canvas, fonts: theme.Fonts, session: RunSession) -> N
 # ---- results ---------------------------------------------------------------------------------
 
 
-def draw_zone_banner(canvas: Canvas, fonts: theme.Fonts, zone: Zone, age_s: float) -> None:
+def draw_zone_banner(
+    canvas: Canvas,
+    fonts: theme.Fonts,
+    zone: Zone,
+    age_s: float,
+    wind: WindLevel = WindLevel.CALM,
+) -> None:
     """Big zone title that fades in and out when a new zone starts."""
     duration = 2.6
     if age_s >= duration:
@@ -388,6 +413,8 @@ def draw_zone_banner(canvas: Canvas, fonts: theme.Fonts, zone: Zone, age_s: floa
     alpha = round(255 * max(0.0, fade))
     palette = ground_palette(zone.kind)
     sub_text = "Take a breather" if zone.level == 0 else f"Zone level {zone.level}"
+    if wind is not WindLevel.CALM:
+        sub_text += f"  ·  {wind.display_name}"
     title_w, title_h = fonts.huge.size(zone.display_name)
     sub_w, sub_h = fonts.bold.size(sub_text)
     card = pygame.Rect(0, 0, max(title_w, sub_w) + 80, title_h + sub_h + 34)

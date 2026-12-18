@@ -220,6 +220,20 @@ def thrust_loop() -> Signal:
     return normalise(seamless(body, 0.1), 0.8)
 
 
+def wind_loop() -> Signal:
+    """A hollow rush of air that swells and fades: band-passed noise with a slow wobble."""
+    duration = 2.4
+    body = resonate(lowpass(noise(duration, 11), 1_400), 420.0, 380.0)
+    howl = resonate(noise(duration, 12), 900.0, 120.0)
+    n = len(body)
+    out: Signal = []
+    for i in range(n):
+        t = i / RATE
+        swell = 0.75 + 0.25 * sine((t / duration * 2.0) % 1.0)
+        out.append((body[i] + 0.35 * howl[i]) * swell)
+    return normalise(seamless(out, 0.3), 0.7)
+
+
 def whir_loop() -> Signal:
     n = RATE // 2
     out: Signal = []
@@ -340,5 +354,6 @@ ONE_SHOTS: dict[str, Callable[[], Signal]] = {
 LOOPS: dict[str, Callable[[], Signal]] = {
     "thrust": thrust_loop,
     "whir": whir_loop,
+    "wind": wind_loop,
 }
 """Sounds that play continuously while their level is above zero."""

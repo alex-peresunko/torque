@@ -97,6 +97,12 @@ The first five hard zones come in the order above. After that they are drawn at 
 keep growing in size and density. The starter buggy usually ends in its first Canyon (about
 300 m); a well-built vehicle can go much further.
 
+**Wind** blows against you in every zone after the first: a breeze in some, a gale in
+others (the zone banner says which), gusting and with updrafts and downdrafts. Near the
+ground you barely feel it; higher up it grows to full strength at 10 m and half as much again
+by 25 m. Balloons and wings catch it most, so a floating or flying vehicle gets pushed back
+while a heavy ground vehicle keeps rolling. The HUD shows the wind where the driver is.
+
 **Fuel boxes** (green battery crates) sit just past every zone sign. Drive any part of the
 vehicle through one to refill the battery to full; the HUD shows how far the next one is. An
 efficient vehicle reaches each box with energy to spare, so only a wasteful one (thrusters,

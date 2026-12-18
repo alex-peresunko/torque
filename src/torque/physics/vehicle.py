@@ -15,6 +15,7 @@ import pymunk
 
 from torque.domain.design import LinkKind, WheelKind
 from torque.domain.parts import TyreSpec
+from torque.physics.wind import PUSH_K, STILL_AIR, AirFlow
 
 
 @dataclass(slots=True, eq=False)
@@ -200,6 +201,11 @@ class Vehicle:
         self.gyros = gyros or {}
         self.thrust = False
         """True while the thrust key is held."""
+        self.air: AirFlow = STILL_AIR
+        """The wind around the vehicle this step (set by the session before each step)."""
+        self._wind_parts: list[tuple[pymunk.Body, float]] = []
+        self._wind_parts_for = -1
+        """Broken-link count the wind-part list was made for."""
         self.actuators_on = False
         """Pistons extended and hinges swung."""
         self.battery_capacity_j = battery_capacity_j
@@ -335,6 +341,7 @@ class Vehicle:
         self._apply_thrust()
         self._apply_aero(dt)
         self._apply_balloons(dt)
+        self._apply_wind()
         self._drive_gyros(dt)
         self._drive_pistons(dt)
         self._drive_hinges()
@@ -353,7 +360,7 @@ class Vehicle:
             body = link.body
             if link.aero_k <= 0.0 or link.broken or body is None:
                 continue
-            v = body.velocity
+            v = body.velocity - self.air.at(body.position.y)
             n = pymunk.Vec2d(-math.sin(body.angle), math.cos(body.angle))
             vn = v.dot(n)
             if vn == 0.0:
@@ -371,7 +378,7 @@ class Vehicle:
         """Lift straight up, plus quadratic drag clamped so it can't reverse the node."""
         for b in self.balloons.values():
             body = self.nodes[b.node_id].body
-            v = body.velocity
+            v = body.velocity - self.air.at(body.position.y)
             speed = v.length
             fx, fy = 0.0, b.lift
             if speed > 0.0:
@@ -379,6 +386,32 @@ class Vehicle:
                 fx -= v.x / speed * drag
                 fy -= v.y / speed * drag
             body.apply_force_at_world_point((fx, fy), body.position)
+
+    def _apply_wind(self) -> None:
+        """The wind's push on every bare part: ``PUSH_K * size * |w| * w`` at its centre.
+
+        Wings and balloons feel the wind through their own air forces instead."""
+        air = self.air
+        if air.wx == 0.0 and air.wy == 0.0:
+            return
+        if self._wind_parts_for != len(self.broken_links):
+            self._wind_parts = self._find_wind_parts()
+            self._wind_parts_for = len(self.broken_links)
+        for body, size in self._wind_parts:
+            wx, wy = air.at(body.position.y)
+            k = PUSH_K * size * math.hypot(wx, wy)
+            body.force += (k * wx, k * wy)
+
+    def _find_wind_parts(self) -> list[tuple[pymunk.Body, float]]:
+        """Bodies the wind pushes directly, with their size across the wind (m)."""
+        parts = [(n.body, 2.0 * n.shape.radius) for n in self.nodes.values()]
+        parts += [(w.body, 2.0 * w.shape.radius) for w in self.wheels.values()]
+        parts += [
+            (lk.body, lk.rest_length * 0.15)
+            for lk in self.links.values()
+            if lk.body is not None and not lk.broken and lk.aero_k <= 0.0
+        ]
+        return parts
 
     def _drive_gyros(self, dt: float) -> None:
         powered = self.has_energy
