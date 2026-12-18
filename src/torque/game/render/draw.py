@@ -402,6 +402,12 @@ def _draw_shrubs(canvas: Canvas, camera: Camera, *, x0: float, x1: float, height
             canvas.circle(tip, max(1.0, s * 0.12), color)
 
 
+def _wind(x: float) -> float:
+    """Sideways sway of plants at ``x`` now: slow gusts rolling along the ground."""
+    t = pygame.time.get_ticks() / 1000
+    return 0.16 * math.sin(t * 1.5 - x * 0.32) + 0.07 * math.sin(t * 3.1 - x * 1.4)
+
+
 def _draw_flowers(
     canvas: Canvas,
     camera: Camera,
@@ -420,7 +426,7 @@ def _draw_flowers(
         x = (i + hash01(i, 72)) * _DECOR_CELL_M
         bx, by = camera.world_to_screen(x, height(x))
         stem = camera.scale(0.16 + 0.12 * hash01(i, 73))
-        lean = (hash01(i, 74) - 0.5) * stem * 0.5
+        lean = ((hash01(i, 74) - 0.5) * 0.5 + _wind(x)) * stem
         head = (bx + lean, by - stem)
         canvas.line((bx, by + 1), head, max(1.2, size * 0.4), palette.cap_dark)
         color = theme.FLOWERS[int(hash01(i, 75) * len(theme.FLOWERS))]
@@ -453,12 +459,14 @@ def _draw_tufts(
         bx, by = camera.world_to_screen(x, height(x))
         h = blade * (0.7 + 0.6 * hash01(i, 23))
         half = max(1.5, blade * 0.09)
+        wind = _wind(x) * 1.6
         for k, lean in enumerate((-0.7, -0.3, 0.05, 0.35, 0.75)):
             tall = h * (1.0 - abs(lean) * 0.45)
             color = (palette.cap_dark, palette.cap, palette.cap_light)[(k + i) % 3]
             root = bx + (k - 2) * half * 1.2
-            mid = (root + lean * tall * 0.35, by - tall * 0.55)
-            tip = (root + lean * tall, by - tall)
+            sway = wind * (0.8 + 0.4 * k / 4)  # the tip bends most
+            mid = (root + (lean + sway * 0.4) * tall * 0.35, by - tall * 0.55)
+            tip = (root + (lean + sway) * tall, by - tall * (1.0 - 0.08 * sway * sway))
             canvas.polygon(
                 [(root - half, by + 2), mid, tip, (mid[0] + 0.5, mid[1]), (root + half, by + 2)],
                 color,
