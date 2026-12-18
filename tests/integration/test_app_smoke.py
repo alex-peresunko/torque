@@ -334,3 +334,21 @@ def test_a_snapping_part_briefly_slows_time(app: App) -> None:
     assert run.session.world.time - world_time < 0.07  # 0.1 s at full speed
     frame(app, 40)
     assert run.snap_age is None
+
+
+def test_a_hard_landing_shakes_the_camera_and_it_settles(app: App) -> None:
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    build.handle_event(key(pygame.K_RETURN))
+    run = app.scene
+    assert isinstance(run, RunScene)
+    frame(app, 10)
+    assert run.shake == 0.0
+    run.session.impacts.append(90.0)
+    frame(app)
+    assert run.shake > 0.1
+    centre = (run.camera.cx, run.camera.cy)
+    run.draw(app.canvas)
+    assert (run.camera.cx, run.camera.cy) == centre  # the jolt is only for drawing
+    frame(app, 60)
+    assert run.shake == 0.0

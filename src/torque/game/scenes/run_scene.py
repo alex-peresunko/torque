@@ -35,6 +35,7 @@ from torque.game.render.hud import (
     results_card,
     trick_popup,
 )
+from torque.game.render.sparks import Sparks
 from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.ui import theme
 from torque.game.ui.clipboard import copy_text
@@ -62,6 +63,12 @@ _SNAP_S = 0.5
 """Real seconds of the brief slow-down when a part snaps mid-run."""
 _SNAP_SCALE = 0.35
 _TOAST_S = 3.5
+_SHAKE_FROM_NS = 30.0
+"""Landings harder than this (N·s) shake the camera..."""
+_SHAKE_FULL_NS = 95.0
+"""...up to full strength here."""
+_SHAKE_MAX_M = 0.22
+_SHAKE_DECAY = 7.0
 SPEEDS = (1, 2, 4, 8)
 """Fast-forward levels cycled with F."""
 
@@ -140,6 +147,10 @@ class RunScene(Scene):
         self.popup: tuple[TrickPopup, float] | None = None
         self.stepper = FixedStepper(cfg.physics.dt, cfg.physics.max_substeps)
         self.dust = Dust(self.seed)
+        self.sparks = Sparks(self.seed)
+        self.shake = 0.0
+        """Camera shake amplitude, metres; decays each frame."""
+        self._shake_t = 0.0
         self.poses = PoseHistory(self.session.world.space)
         self.ghost_poses = (
             PoseHistory(self.ghost.session.world.space) if self.ghost is not None else None
@@ -261,7 +272,8 @@ class RunScene(Scene):
             return  # the run is over while the nickname prompt is open; nothing to simulate
         speed = self.ctx.prefs.speed
         scale = self._time_scale(dt)
-        self._simulate(self.stepper.consume(dt * scale, speed))
+        steps = self.stepper.consume(dt * scale, speed)
+        self._simulate(steps)
         if self.popup is not None:
             self.popup = (self.popup[0], self.popup[1] + dt)
 
@@ -275,6 +287,9 @@ class RunScene(Scene):
             self.session.vehicle,
             terrain.generator.height,
             lambda x: dust_color(terrain, x),
+        )
+        self.sparks.update(
+            dt * speed * scale if steps else 0.0, self.session.vehicle, self.sounds.last_impact
         )
         x, y = self.poses.position(self.session.vehicle.core.body, self.stepper.alpha)
         # the camera eases over simulated time, so it keeps up when fast-forwarding
@@ -304,6 +319,7 @@ class RunScene(Scene):
                 self.best_m = result.distance_m
                 self.sounds.new_best()
         self.sounds.update(dt)
+        self._update_shake(dt)
 
     def draw(self, canvas: Canvas) -> None:
         fonts = self.ctx.fonts
@@ -345,7 +361,36 @@ class RunScene(Scene):
         if self.modal is not None:
             self.modal.draw(canvas, fonts)
 
+    def _update_shake(self, dt: float) -> None:
+        hit = self.sounds.last_impact
+        if hit > _SHAKE_FROM_NS:
+            level = min(1.0, (hit - _SHAKE_FROM_NS) / (_SHAKE_FULL_NS - _SHAKE_FROM_NS))
+            self.shake = max(self.shake, _SHAKE_MAX_M * level)
+        self.shake *= math.exp(-_SHAKE_DECAY * dt)
+        if self.shake < 0.002:
+            self.shake = 0.0
+        self._shake_t += dt
+
+    def _shake_offset(self) -> tuple[float, float]:
+        """A jolt mostly up and down, from incommensurate sines so it never looks looped."""
+        if not self.shake:
+            return 0.0, 0.0
+        t = self._shake_t
+        dx = math.sin(t * 47.0) * 0.6 + math.sin(t * 83.0) * 0.4
+        dy = math.sin(t * 59.0 + 1.3) * 0.7 + math.sin(t * 97.0) * 0.3
+        return self.shake * 0.5 * dx, self.shake * dy
+
     def _draw_world(self, canvas: Canvas) -> None:
+        dx, dy = self._shake_offset()
+        self.camera.cx += dx
+        self.camera.cy += dy
+        try:
+            self._draw_scene(canvas)
+        finally:
+            self.camera.cx -= dx
+            self.camera.cy -= dy
+
+    def _draw_scene(self, canvas: Canvas) -> None:
         terrain = self.session.terrain
         self.backdrop.draw(canvas, self.camera, *scenery_at(terrain.generator, self.camera.cx))
         draw_terrain(canvas, self.camera, terrain)
@@ -360,6 +405,7 @@ class RunScene(Scene):
         self.dust.draw(canvas, self.camera)
         with self.poses.blended(self.stepper.alpha):
             draw_vehicle(canvas, self.camera, self.session.vehicle, terrain.generator.height)
+        self.sparks.draw(canvas, self.camera)
         canvas.post_process(sun_position(canvas.get_size()))
         canvas.vignette()
 

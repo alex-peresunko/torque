@@ -242,6 +242,14 @@ def thud(seed: int = 7) -> Signal:
     return normalise(mix((body, 1.0), (dirt, 0.9)), 0.9)
 
 
+def slam() -> Signal:
+    """A heavy landing: a deep boom with the frame rattling after it."""
+    boom = envelope(tone((70, 32), 0.55, curve=0.5), 0.002, 0.16)
+    punch = envelope(lowpass(noise(0.3, 14), 900), 0.001, 0.05)
+    rattle = envelope(_bell([240, 395, 610, 870], 0.35, 0.06), 0.004, 0.1)
+    return normalise(mix((boom, 1.0), (punch, 0.8), (rattle, 0.3), offset=(0, 0, 0.03)), 0.95)
+
+
 def snap() -> Signal:
     crack = envelope(highpass(noise(0.05, 8), 2_000), 0.0005, 0.008)
     ping = _bell([1_180, 1_760, 2_610, 3_420], 0.45, 0.09)
@@ -316,6 +324,7 @@ ONE_SHOTS: dict[str, Callable[[], Signal]] = {
     "start": run_start,
     "clunk": clunk,
     "thud": thud,
+    "slam": slam,
     "snap": snap,
     "clank": clank,
     "crash": crash,

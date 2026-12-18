@@ -10,7 +10,7 @@ from torque.config import AudioConfig, Config
 from torque.domain.parts import DEFAULT_CATALOG
 from torque.game.audio.engine import IDLE_RPM
 from torque.game.audio.mixer import CHUNK, Audio, Render
-from torque.game.audio.run_sounds import RunSounds
+from torque.game.audio.run_sounds import SLAM_NS, RunSounds
 from torque.physics.session import RunSession
 
 CFG = Config(terrain=FLAT)
@@ -123,3 +123,21 @@ def test_audio_without_a_device_is_silent_but_safe() -> None:
     Audio.set_loop(audio, "thrust", 1.0)
     Audio.stream(audio, "engine", np.zeros, 1.0)
     assert Audio.toggle_mute(audio) is False
+
+
+def _impact(strength: float) -> tuple[Recorder, RunSounds]:
+    audio = Recorder()
+    session = RunSession(make_buggy(motors=False), 1, CFG)
+    sounds = RunSounds(audio, session)
+    audio.played.clear()
+    session.impacts.append(strength)
+    sounds.update(1 / 60)
+    return audio, sounds
+
+
+def test_a_hard_landing_slams_and_a_soft_one_only_thuds() -> None:
+    audio, sounds = _impact(SLAM_NS + 10.0)
+    assert audio.played == ["thud", "slam"]
+    assert sounds.last_impact == SLAM_NS + 10.0
+    audio, _ = _impact(SLAM_NS - 20.0)
+    assert audio.played == ["thud"]

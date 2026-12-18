@@ -16,6 +16,9 @@ _THUD_MIN_NS = 15.0
 """Impacts below this impulse (N·s) are rolling noise, not worth a sound."""
 _THUD_FULL_NS = 90.0
 _THUD_GAP_S = 0.09
+SLAM_NS = 60.0
+"""A landing at least this hard (N·s) also slams: a deep boom under the thud."""
+_SLAM_FULL_NS = 110.0
 _ENDINGS = {
     EndReason.CORE_HIT_GROUND: "crash",
     EndReason.FELL_APART: "crash",
@@ -36,6 +39,8 @@ class RunSounds:
         self._broken_links = 0
         self._detached = 0
         self._thud_cooldown = 0.0
+        self.last_impact = 0.0
+        """Strongest ground impact (N·s) in the last update, for screen shake."""
         self._ended = False
         self._actuators_on = session.vehicle.actuators_on
         self._delayed: list[tuple[float, str, float]] = []
@@ -112,10 +117,14 @@ class RunSounds:
         self._thud_cooldown = max(0.0, self._thud_cooldown - dt)
         impacts = self.session.take_impacts()
         strongest = max(impacts, default=0.0)
+        self.last_impact = strongest
         if strongest < _THUD_MIN_NS or self._thud_cooldown > 0.0:
             return
         level = (strongest - _THUD_MIN_NS) / (_THUD_FULL_NS - _THUD_MIN_NS)
         self.audio.play("thud", 0.25 + 0.75 * min(1.0, level))
+        if strongest >= SLAM_NS:
+            slam = (strongest - SLAM_NS) / (_SLAM_FULL_NS - SLAM_NS)
+            self.audio.play("slam", 0.5 + 0.5 * min(1.0, slam))
         self._thud_cooldown = _THUD_GAP_S
 
     def _breaks(self) -> None:
