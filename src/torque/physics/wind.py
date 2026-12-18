@@ -56,9 +56,12 @@ _TITLES = {WindLevel.CALM: "Calm", WindLevel.BREEZE: "Breezy", WindLevel.GALE: "
 
 
 def zone_wind(seed: int, zone: Zone) -> WindLevel:
-    """The wind level of a zone: calm at the start, breezy in rests, often a gale later."""
+    """The wind level of a zone: calm at the start and in caves, breezy in rests, often a
+    gale later."""
     if zone.index == 0:
         return WindLevel.CALM
+    if zone.kind is ZoneKind.CAVE:
+        return WindLevel.CALM  # sheltered under the rock
     if zone.kind is ZoneKind.MEADOW:
         return WindLevel.BREEZE
     if zone.index == 1:

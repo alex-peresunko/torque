@@ -50,13 +50,14 @@ def test_first_cycle_introduces_every_zone_in_order() -> None:
     zones = gen.plan.zones
     assert zones[0].kind is ZoneKind.MEADOW
     assert zones[0].start == CFG.start_pad_m
-    assert [z.kind for z in zones[1:6]] == list(FIRST_CYCLE)
+    n = len(FIRST_CYCLE)
+    assert [z.kind for z in zones[1 : n + 1]] == list(FIRST_CYCLE)
     for a, b in itertools.pairwise(zones):
         assert a.end == b.start
     hard = [z for z in zones if z.kind is not ZoneKind.MEADOW]
     assert [z.level for z in hard] == list(range(1, len(hard) + 1))
     assert all(b.severity >= a.severity for a, b in itertools.pairwise(hard))
-    assert any(z.kind is ZoneKind.MEADOW for z in zones[6:])  # rests appear later
+    assert any(z.kind is ZoneKind.MEADOW for z in zones[n + 1 :])  # rests appear later
     later = [z.kind for z in hard[len(FIRST_CYCLE) :]]
     assert all(a is not b for a, b in itertools.pairwise(later))
 
@@ -81,7 +82,7 @@ def test_features_stay_inside_their_zone_margins() -> None:
             assert zone.start + CFG.feature_margin_m <= f.start
             assert f.end <= zone.end - CFG.feature_margin_m
             assert f.kind in {k for k, _ in STYLES[zone.kind].features}
-    assert kinds_seen == set(FeatureKind)
+    assert kinds_seen == set(FeatureKind) - {FeatureKind.STALACTITE}  # roofs, not ground
 
 
 def test_features_grow_with_severity() -> None:

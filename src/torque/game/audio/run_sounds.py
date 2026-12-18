@@ -27,6 +27,7 @@ _WIND_SPAN_MS = 9.0
 _WIND_LOUDEST = 0.55
 _ENDINGS = {
     EndReason.CORE_HIT_GROUND: "crash",
+    EndReason.CORE_HIT_ROOF: "crash",
     EndReason.FELL_APART: "crash",
     EndReason.OUT_OF_ENERGY: "power_down",
     EndReason.STUCK: "stuck",

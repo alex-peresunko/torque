@@ -5,10 +5,11 @@ from __future__ import annotations
 import bisect
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pymunk
 
+from torque.physics.terrain.caves import CLIFF_M
 from torque.physics.terrain.generator import TerrainGenerator
 from torque.physics.world import CollisionType
 
@@ -16,6 +17,7 @@ Point = tuple[float, float]
 
 _WALL_X = -12.0
 _SAME_X = 1e-6
+_ROOF_RADIUS = 0.08
 
 
 @dataclass(slots=True)
@@ -24,6 +26,8 @@ class TerrainChunk:
     points: list[tuple[float, float]]
     shapes: list[pymunk.Segment]
     xs: list[float]
+    roofs: list[list[Point]] = field(default_factory=list)
+    """Cave roof lines over this chunk, each left to right."""
 
 
 class TerrainStream:
@@ -131,10 +135,62 @@ class TerrainStream:
             pymunk.Segment(self._space.static_body, p, q, 0.05)
             for p, q in itertools.pairwise(points)
         ]
+        roofs = self._roof_lines(index)
+        for roof in roofs:
+            shapes += [
+                pymunk.Segment(self._space.static_body, p, q, _ROOF_RADIUS)
+                for p, q in itertools.pairwise(roof)
+            ]
+        shapes += self._cliffs(index)
         for s in shapes:
             self._style(s)
         self._space.add(*shapes)
-        return TerrainChunk(index, points, shapes, [p[0] for p in points])
+        return TerrainChunk(index, points, shapes, [p[0] for p in points], roofs)
+
+    def _chunk_span(self, index: int) -> tuple[float, float]:
+        length = self.config.chunk_length_m
+        return index * length, (index + 1) * length
+
+    def _roof_lines(self, index: int) -> list[list[Point]]:
+        """The cave roof over chunk ``index``, sampled like the ground plus its corners."""
+        gen = self.generator
+        x0, x1 = self._chunk_span(index)
+        lines: list[list[Point]] = []
+        for cave in gen.caves_between(x0, x1):
+            lo, hi = max(x0, cave.start), min(x1, cave.end)
+            if hi - lo <= _SAME_X:
+                continue
+            xs = [x for x in self.sample_xs(index) if lo < x < hi]
+            xs += [lo, hi, *(k for k in cave.knot_xs(lo, hi) if lo < k < hi)]
+            xs.sort()
+            clean = [xs[0]]
+            for x in xs[1:]:
+                if x - clean[-1] > _SAME_X:
+                    clean.append(x)
+            line: list[Point] = []
+            for x in clean:
+                y = gen.roof(x)
+                if y is not None:
+                    line.append((x, y))
+            if len(line) >= 2:
+                lines.append(line)
+        return lines
+
+    def _cliffs(self, index: int) -> list[pymunk.Segment]:
+        """The cliff faces over the mouths and exits that fall in chunk ``index``."""
+        gen = self.generator
+        x0, x1 = self._chunk_span(index)
+        out: list[pymunk.Segment] = []
+        for cave in gen.caves_between(x0, x1):
+            for x in (cave.start, cave.end):
+                y = gen.roof(x)
+                if x0 <= x < x1 and y is not None:
+                    out.append(
+                        pymunk.Segment(
+                            self._space.static_body, (x, y), (x, y + CLIFF_M), _ROOF_RADIUS
+                        )
+                    )
+        return out
 
     def _style(self, shape: pymunk.Segment) -> None:
         shape.friction = self.config.friction

@@ -14,6 +14,8 @@ from torque.game.render.backdrop import Backdrop, scenery_at, sun_position
 from torque.game.render.camera import Camera
 from torque.game.render.canvas import Canvas, Frozen
 from torque.game.render.draw import (
+    draw_cave_backs,
+    draw_cave_roofs,
     draw_distance_markers,
     draw_fuel_boxes,
     draw_terrain,
@@ -44,7 +46,6 @@ from torque.game.ui.widgets import Button, TextPrompt, draw_pill
 from torque.physics.interpolation import PoseHistory
 from torque.physics.replay import ReplayDriver
 from torque.physics.session import (
-    EndReason,
     FixedStepper,
     InvalidDesignError,
     RunSession,
@@ -222,7 +223,7 @@ class RunScene(Scene):
             self.snap_age = 0.0
         self._breaks = breaks
         result = session.result
-        crashed = result is not None and result.reason is EndReason.CORE_HIT_GROUND
+        crashed = result is not None and result.reason.is_crash
         if crashed and not self.recorded:
             self.crash_age = 0.0
             self.snap_age = None
@@ -398,7 +399,9 @@ class RunScene(Scene):
     def _draw_scene(self, canvas: Canvas) -> None:
         terrain = self.session.terrain
         self.backdrop.draw(canvas, self.camera, *scenery_at(terrain.generator, self.camera.cx))
+        draw_cave_backs(canvas, self.camera, terrain)
         draw_terrain(canvas, self.camera, terrain)
+        draw_cave_roofs(canvas, self.camera, terrain)
         draw_zone_signs(canvas, self.camera, terrain, self.ctx.fonts)
         draw_distance_markers(
             canvas, self.camera, terrain, self.ctx.fonts, self.start_x, best_m=self.best_m

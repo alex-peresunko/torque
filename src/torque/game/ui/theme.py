@@ -111,6 +111,19 @@ ROCKS_SCENERY = Scenery(
     mesa=0.15,
     snowline=0.5,
 )
+CAVE_SCENERY = Scenery(
+    mountain=(122, 128, 150),
+    mountain_shadow=(98, 104, 128),
+    snow=(232, 236, 244),
+    hill_far=(138, 142, 150),
+    hill_mid=(112, 114, 118),
+    hill_near=(90, 90, 92),
+    foliage=(64, 92, 80),
+    trunk=(74, 62, 56),
+    flora=Flora.PINES,
+    mesa=0.3,
+    snowline=0.4,
+)
 BADLANDS_SCENERY = Scenery(
     mountain=(196, 160, 160),
     mountain_shadow=(170, 130, 136),
@@ -208,6 +221,21 @@ ROCKS_GROUND = GroundPalette(
     (170, 168, 160),
     tufts=False,
 )
+CAVE_GROUND = GroundPalette(
+    (118, 112, 106),
+    (150, 144, 134),
+    (82, 78, 74),
+    (98, 88, 80),
+    (74, 66, 62),
+    (50, 46, 46),
+    (134, 126, 116),
+    tufts=False,
+    stones=True,
+)
+CAVE_WALL: Color = (40, 37, 40)
+"""The cave's far wall, seen between its floor and roof."""
+CAVE_ROCK: Color = (128, 118, 110)
+"""The rock mass over a cave."""
 BADLANDS_GROUND = GroundPalette(
     (214, 146, 92),
     (236, 178, 122),

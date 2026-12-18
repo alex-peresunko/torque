@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from torque.config import TerrainConfig
+from torque.physics.terrain.caves import Cave, build_cave
 from torque.physics.terrain.features import BUILDERS, Feature, FeatureKind
 from torque.physics.terrain.noise import rng_for
 
@@ -28,6 +29,7 @@ class ZoneKind(StrEnum):
     BADLANDS = "badlands"
     CANYON = "canyon"
     JUMPS = "jumps"
+    CAVE = "cave"
 
     @property
     def display_name(self) -> str:
@@ -41,6 +43,7 @@ _TITLES = {
     ZoneKind.BADLANDS: "Badlands",
     ZoneKind.CANYON: "Canyon",
     ZoneKind.JUMPS: "Jump Park",
+    ZoneKind.CAVE: "Cavern",
 }
 
 
@@ -77,9 +80,21 @@ STYLES: dict[ZoneKind, ZoneStyle] = {
         features=((FeatureKind.KICKER, 1.0),),
         spacing_m=(16.0, 26.0),
     ),
+    ZoneKind.CAVE: ZoneStyle(
+        hills=(1.0, 0.35, 0.1, 0.03),
+        features=((FeatureKind.ROCKS, 1.0),),
+        spacing_m=(12.0, 20.0),
+    ),
 }
 
-FIRST_CYCLE = (ZoneKind.HILLS, ZoneKind.ROCKS, ZoneKind.CANYON, ZoneKind.BADLANDS, ZoneKind.JUMPS)
+FIRST_CYCLE = (
+    ZoneKind.HILLS,
+    ZoneKind.ROCKS,
+    ZoneKind.CANYON,
+    ZoneKind.CAVE,
+    ZoneKind.BADLANDS,
+    ZoneKind.JUMPS,
+)
 HARD_KINDS = FIRST_CYCLE
 
 
@@ -93,6 +108,8 @@ class Zone:
     end: float
     severity: float
     features: tuple[Feature, ...] = ()
+    cave: Cave | None = None
+    """The rock roof over a Cavern zone."""
 
     @property
     def style(self) -> ZoneStyle:
@@ -177,7 +194,10 @@ class ZonePlan:
         severity = min(cfg.max_severity, 1.0 + cfg.severity_growth * max(0, level - 1))
         end = start + length
         features = self._place_features(index, kind, start, end, severity)
-        self._zones.append(Zone(index, kind, level, start, end, severity, features))
+        cave = None
+        if kind is ZoneKind.CAVE and cfg.amplitude_scale > 0.0:
+            cave = build_cave(self.seed, index, start, end, severity)
+        self._zones.append(Zone(index, kind, level, start, end, severity, features, cave))
         self._starts.append(start)
 
     def _place_features(

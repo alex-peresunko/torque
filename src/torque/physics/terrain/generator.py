@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from torque.config import TerrainConfig
+from torque.physics.terrain.caves import Cave
 from torque.physics.terrain.features import Feature
 from torque.physics.terrain.noise import smoothstep, value_noise
 from torque.physics.terrain.zones import Zone, ZonePlan
@@ -62,6 +63,25 @@ class TerrainGenerator:
             if amp:
                 total += amp * value_noise(self.seed, k, x / layer.wavelength_m)
         return total
+
+    def roof(self, x: float) -> float | None:
+        """Height of a cave roof over ``x``, or None in the open."""
+        if x <= self.config.start_pad_m:
+            return None
+        cave = self.plan.zone_at(x).cave
+        if cave is None or not cave.contains(x):
+            return None
+        return self.hill_height(x) + cave.clearance(x)
+
+    def caves_between(self, x0: float, x1: float) -> list[Cave]:
+        """Caves that reach into [x0, x1]."""
+        if x1 <= self.config.start_pad_m:
+            return []
+        return [
+            z.cave
+            for z in self.plan.zones_between(max(x0, 0.0), x1)
+            if z.cave is not None and z.cave.end >= x0 and z.cave.start <= x1
+        ]
 
     def feature_at(self, x: float) -> Feature | None:
         if x <= self.config.start_pad_m:

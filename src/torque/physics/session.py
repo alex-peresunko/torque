@@ -18,9 +18,11 @@ from torque.physics.factory import VehicleFactory
 from torque.physics.pickups import FuelBox, FuelBoxes
 from torque.physics.terrain import TerrainGenerator, TerrainStream
 from torque.physics.vehicle import Vehicle
-from torque.physics.wind import Wind
+from torque.physics.wind import STILL_AIR, Wind
 from torque.physics.world import CollisionType, PhysicsWorld
 
+_ROOF_HIT_ABOVE_M = 1.5
+"""A core touching terrain this far above the ground below it hit a roof or a cliff."""
 _MAX_IMPACTS = 64
 """Cap on queued impacts, in case nobody drains them (headless runs)."""
 
@@ -32,6 +34,7 @@ class ThrottleMode(StrEnum):
 
 class EndReason(StrEnum):
     CORE_HIT_GROUND = "core_hit_ground"
+    CORE_HIT_ROOF = "core_hit_roof"
     STUCK = "stuck"
     OUT_OF_ENERGY = "out_of_energy"
     FELL_APART = "fell_apart"
@@ -41,9 +44,15 @@ class EndReason(StrEnum):
     def description(self) -> str:
         return _DESCRIPTIONS[self]
 
+    @property
+    def is_crash(self) -> bool:
+        """The driver hit the terrain."""
+        return self in (EndReason.CORE_HIT_GROUND, EndReason.CORE_HIT_ROOF)
+
 
 _DESCRIPTIONS = {
     EndReason.CORE_HIT_GROUND: "The driver hit the ground.",
+    EndReason.CORE_HIT_ROOF: "The driver hit the cave roof.",
     EndReason.STUCK: "Stuck: no forward progress.",
     EndReason.OUT_OF_ENERGY: "Out of energy.",
     EndReason.FELL_APART: "The vehicle fell apart.",
@@ -134,6 +143,7 @@ class RunSession:
         self._start_x = self.vehicle.position[0]
         self._max_x = self._start_x
         self._core_hit = False
+        self._core_hit_roof = False
         self._had_drive = self.vehicle.core_has_drive()
         self._progress_x = self._start_x
         self._progress_t = 0.0
@@ -251,9 +261,11 @@ class RunSession:
 
     def _feel_wind(self) -> None:
         x = self.vehicle.position[0]
-        if self.config.terrain.wind:
-            ground = self.terrain.generator.height(x)
-            self.vehicle.air = self.wind.flow(x, ground, self.world.time)
+        gen = self.terrain.generator
+        if not self.config.terrain.wind or gen.roof(x) is not None:
+            self.vehicle.air = STILL_AIR  # still air, or sheltered in a cave
+        else:
+            self.vehicle.air = self.wind.flow(x, gen.height(x), self.world.time)
 
     def run_for(self, seconds: float) -> None:
         for _ in range(round(seconds / self.world.dt)):
@@ -273,6 +285,8 @@ class RunSession:
         terrain = self.terrain
         for (body, radius), start in zip(self._round_parts, before, strict=True):
             x, y = body.position
+            if self._undo_roof_tunnelling(body, radius, start):
+                continue
             ground = terrain.surface_y(x)
             if ground is None or y >= ground:
                 continue
@@ -286,6 +300,32 @@ class RunSession:
             self.tunnel_fixes += 1
             if body is self.vehicle.core.body:
                 self._core_hit = True
+
+    def _undo_roof_tunnelling(
+        self, body: pymunk.Body, radius: float, start: tuple[float, float]
+    ) -> bool:
+        """Put back a part that went up through a cave roof or into its cliff in one step."""
+        gen = self.terrain.generator
+        x, y = body.position
+        roof = gen.roof(x)
+        if roof is None or y <= roof:
+            return False
+        vx, vy = body.velocity
+        cave = next(c for c in gen.caves_between(x, x) if c.contains(x))
+        if start[0] < cave.start:  # came in through the cliff over the mouth
+            body.position = (cave.start - radius, y)
+            body.velocity = (min(vx, 0.0), vy)
+        elif start[0] > cave.end:  # backwards through the cliff over the exit
+            body.position = (cave.end + radius, y)
+            body.velocity = (max(vx, 0.0), vy)
+        else:
+            body.position = (x, roof - radius)
+            body.velocity = (vx, min(vy, 0.0))
+        self.tunnel_fixes += 1
+        if body is self.vehicle.core.body:
+            self._core_hit = True
+            self._core_hit_roof = True
+        return True
 
     def _collect_fuel(self) -> None:
         taken = self.fuel.collect(self.vehicle.part_positions())
@@ -301,7 +341,7 @@ class RunSession:
     def _evaluate_end(self) -> None:
         now = self.world.time
         if self._core_hit:
-            self._end(EndReason.CORE_HIT_GROUND)
+            self._end(EndReason.CORE_HIT_ROOF if self._core_hit_roof else EndReason.CORE_HIT_GROUND)
             return
 
         if self._max_x >= self._progress_x + self.rules.stuck_min_progress_m:
@@ -349,5 +389,9 @@ class RunSession:
         if arbiter.is_first_contact and len(self.impacts) < _MAX_IMPACTS:
             self.impacts.append(arbiter.total_impulse.length)
 
-    def _on_core_contact(self, _arbiter: pymunk.Arbiter, _space: pymunk.Space, _data: Any) -> None:
+    def _on_core_contact(self, arbiter: pymunk.Arbiter, _space: pymunk.Space, _data: Any) -> None:
+        if not self._core_hit:
+            x, y = self.vehicle.core.body.position
+            ground = self.terrain.surface_y(x)
+            self._core_hit_roof = ground is not None and y > ground + _ROOF_HIT_ABOVE_M
         self._core_hit = True

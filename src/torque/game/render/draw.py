@@ -23,6 +23,7 @@ from torque.game.ui import theme
 from torque.game.ui.widgets import draw_pill, draw_text
 from torque.physics.pickups import FuelBoxes
 from torque.physics.terrain import FeatureKind, TerrainStream, ZoneKind
+from torque.physics.terrain.caves import Cave
 from torque.physics.vehicle import Vehicle, WheelPart
 
 Point = tuple[float, float]
@@ -64,6 +65,7 @@ _PALETTES: dict[ZoneKind, theme.GroundPalette] = {
     ZoneKind.BADLANDS: theme.BADLANDS_GROUND,
     ZoneKind.CANYON: theme.CANYON_GROUND,
     ZoneKind.JUMPS: theme.JUMPS_GROUND,
+    ZoneKind.CAVE: theme.CAVE_GROUND,
 }
 
 
@@ -138,6 +140,72 @@ def draw_terrain(canvas: Canvas, camera: Camera, terrain: TerrainStream) -> None
             start, palette = i - 1, here
     draw_ground(canvas, camera, ground[start:], gen.height, palette, base=hills[start:])
     _draw_rocks(canvas, camera, terrain, x0, x1)
+
+
+# ---- caves ----------------------------------------------------------------------------------
+
+
+def _roof_lines(camera: Camera, terrain: TerrainStream) -> list[tuple[Cave, list[Point]]]:
+    """Every cave roof in view, sampled like the physics roof (world metres)."""
+    gen = terrain.generator
+    x0, x1 = camera.visible_x_range(margin_m=2.0)
+    step = gen.config.segment_length_m
+    out: list[tuple[Cave, list[Point]]] = []
+    for cave in gen.caves_between(x0, x1):
+        lo, hi = max(x0, cave.start), min(x1, cave.end)
+        if hi <= lo:
+            continue
+        xs = {lo, hi, *cave.knot_xs(lo, hi)}
+        xs.update(k * step for k in range(math.ceil(lo / step), math.floor(hi / step) + 1))
+        line = [(x, y) for x in sorted(xs) if (y := gen.roof(x)) is not None]
+        if len(line) >= 2:
+            out.append((cave, line))
+    return out
+
+
+def draw_cave_backs(canvas: Canvas, camera: Camera, terrain: TerrainStream) -> None:
+    """The dark far wall of each cave in view, from its roof down behind the floor."""
+    gen = terrain.generator
+    for cave, line in _roof_lines(camera, terrain):
+        floor = [(x, gen.height(x) - 3.0) for x, _ in reversed(line)]
+        wall = [camera.world_to_screen(x, y) for x, y in (*line, *floor)]
+        _textured(canvas, camera, wall, textures.rock(), theme.CAVE_WALL, tile_m=_ROCK_TILE_M)
+        # daylight reaches a little way in at the mouth and the exit
+        for x, side in ((cave.start, 1.0), (cave.end, -1.0)):
+            if not line[0][0] <= x <= line[-1][0]:
+                continue
+            for k in range(4):
+                far = x + side * (1.5 + k * 1.5)
+                roof_x, roof_far = gen.roof(x), gen.roof(far)
+                if roof_x is None or roof_far is None:
+                    continue
+                band = [
+                    camera.world_to_screen(x, gen.height(x) - 0.5),
+                    camera.world_to_screen(far, gen.height(far) - 0.5),
+                    camera.world_to_screen(far, roof_far),
+                    camera.world_to_screen(x, roof_x),
+                ]
+                canvas.polygon(band, (*theme.CAVE_ROCK, 26))
+
+
+def draw_cave_roofs(canvas: Canvas, camera: Camera, terrain: TerrainStream) -> None:
+    """The rock over each cave in view: its jagged roof and the cliffs over mouth and exit."""
+    top = camera.screen_to_world(0.0, -20.0)[1]
+    for cave, line in _roof_lines(camera, terrain):
+        sky = max(top, max(y for _, y in line) + 1.0)
+        mass = [(line[-1][0], sky), (line[0][0], sky), *line]
+        points = [camera.world_to_screen(x, y) for x, y in mass]
+        stone = textures.rock()
+        _textured(canvas, camera, points, stone, theme.CAVE_ROCK, tile_m=_ROCK_TILE_M)
+        # a shadowed band along the underside, and a lit rim on the cliffs
+        under = [camera.world_to_screen(x, y) for x, y in line]
+        lip = [camera.world_to_screen(x, y + 0.35) for x, y in reversed(line)]
+        canvas.polygon([*under, *lip], (*theme.shade(theme.CAVE_ROCK, 0.55), 255))
+        canvas.polyline(under, max(1.5, camera.scale(0.04)), theme.shade(theme.CAVE_ROCK, 0.4))
+        for x, y in (line[0], line[-1]):
+            if x in (cave.start, cave.end):
+                face = camera.world_to_screen(x, y), camera.world_to_screen(x, sky)
+                canvas.line(*face, max(2.0, camera.scale(0.07)), theme.shade(theme.CAVE_ROCK, 1.2))
 
 
 def _rock_height(terrain: TerrainStream, x: float) -> float:

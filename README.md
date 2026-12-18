@@ -91,13 +91,16 @@ banner:
 | Rock Field | Fields of jagged rocks: ground clearance and suspension |
 | Canyon | Ditches and sheer-walled gaps: wheelbase (or speed) to cross them |
 | Badlands | Step-ups and ledge drops: climbing faces without flipping |
+| Cavern | A rock roof 5–6 m up with hanging stalactites, and a cliff over the mouth: stay low |
 | Jump Park | Kickers with sheer drops: stability in the air and surviving the landing |
 
-The first five hard zones come in the order above. After that they are drawn at random and
-keep growing in size and density. The starter buggy usually ends in its first Canyon (about
+The first six hard zones come in the order Rolling Hills, Rock Field, Canyon, Cavern,
+Badlands, Jump Park. The driver touching a cave roof or cliff crashes just as on the ground,
+and the cliff rises far into the sky, so a flying vehicle has to come down and go through.
+After that the zones are drawn at random and keep growing in size and density. The starter buggy usually ends in its first Canyon (about
 300 m); a well-built vehicle can go much further.
 
-**Wind** blows against you in every zone after the first: a breeze in some, a gale in
+**Wind** blows against you in every zone after the first (caves are sheltered): a breeze in some, a gale in
 others (the zone banner says which), gusting and with updrafts and downdrafts. Near the
 ground you barely feel it; higher up it grows to full strength at 10 m and half as much again
 by 25 m. Balloons and wings catch it most, so a floating or flying vehicle gets pushed back

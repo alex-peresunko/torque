@@ -30,6 +30,8 @@ class FeatureKind(StrEnum):
     """Ramp up, then a sheer drop: a jump."""
     ROCKS = "rocks"
     """A field of jagged rocks."""
+    STALACTITE = "stalactite"
+    """A rock fang hanging from a cave roof; its height is how far it hangs down."""
 
 
 Knot = tuple[float, float]
@@ -158,6 +160,20 @@ def rocks(rng: random.Random, x0: float, severity: float) -> Feature:
             continue
         clean.append(k)
     return Feature(FeatureKind.ROCKS, _shift(x0, clean))
+
+
+def stalactite(rng: random.Random, x0: float, length: float) -> Feature:
+    """A jagged fang ``length`` metres long, hanging down from the roof at ``x0``."""
+    width = rng.uniform(1.0, 1.6) + 0.6 * length
+    tip = rng.uniform(0.4, 0.6)
+    rel = [
+        (0.0, 0.0),
+        (width * tip * 0.45, length * rng.uniform(0.3, 0.45)),
+        (width * tip, length),
+        (width * (tip + (1 - tip) * 0.5), length * rng.uniform(0.35, 0.55)),
+        (width, 0.0),
+    ]
+    return Feature(FeatureKind.STALACTITE, _shift(x0, rel))
 
 
 BUILDERS = {
