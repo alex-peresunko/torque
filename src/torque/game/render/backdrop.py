@@ -20,13 +20,17 @@ from functools import lru_cache
 
 import pygame
 
-from torque.game.render import prims
+from torque.game.render import prims, textures
 from torque.game.render.camera import Camera
 from torque.game.render.canvas import Canvas
 from torque.game.ui import theme
 from torque.physics.terrain import TerrainGenerator, ZoneKind
 
 _STEP_PX = 8
+_MOUNTAIN_TILE_PX = 420.0
+_HILL_TILE_PX = (520.0, 420.0, 320.0)
+"""Size of one repeat of the distant layers' texture, far to near: farther looks smoother."""
+
 _SUN_AT = (0.8, 0.2)
 """Sun position as a fraction of the screen size."""
 
@@ -424,7 +428,13 @@ class Backdrop:
         heights = [self._mountain_height(u, amp, mesa) for u in us]
         ridge = [(u - offset, base - hh) for u, hh in zip(us, heights, strict=True)]
         bottom = h + 2
-        canvas.polygon([(ridge[0][0], bottom), *ridge, (ridge[-1][0], bottom)], scenery.mountain)
+        canvas.pattern(
+            [(ridge[0][0], bottom), *ridge, (ridge[-1][0], bottom)],
+            textures.crag(),
+            scenery.mountain,
+            origin=(-offset, base),
+            tile=_MOUNTAIN_TILE_PX,
+        )
 
         # snow caps: the part of every peak above the snowline, with a ragged lower edge
         if scenery.snowline > 0.02:
@@ -518,7 +528,13 @@ class Backdrop:
             (u - offset_x, base - self._hill_height(u, layer, phases, scenery.mesa))
             for u in anchored_columns(offset_x, w)
         ]
-        canvas.polygon([(ridge[0][0], h + 2), *ridge, (ridge[-1][0], h + 2)], color)
+        canvas.pattern(
+            [(ridge[0][0], h + 2), *ridge, (ridge[-1][0], h + 2)],
+            textures.haze(),
+            color,
+            origin=(-offset_x, base),
+            tile=_HILL_TILE_PX[layer.depth],
+        )
         self._draw_hill_light(canvas, ridge, color, scenery.mesa, layer.depth)
         if layer.tree_px:
             self._draw_trees(

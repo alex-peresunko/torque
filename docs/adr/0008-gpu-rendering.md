@@ -55,9 +55,13 @@ The GPU canvas now goes beyond the software one, on purpose:
   (noise built in Fourier space, which tiles seamlessly) and average mid-grey, so a fill
   keeps its colour on average and only gains detail. On the GPU they share one array
   texture, so they never split a batch.
+- **Lighting.** `Canvas.shade_sphere` and `Canvas.shade_tube` light a part already drawn
+  flat as a sphere or a round tube in the sun: the far side darkens and a specular
+  highlight appears. Joints, the helmet, wheels, balloons, beams and pistons use them.
 - **Post-processing.** `Canvas.post_process(sun)` runs once a frame after the world and
   before the HUD: bloom from the brightest parts, light shafts from the sun, a gentle
   filmic contrast curve, a little extra saturation and warm highlights over cool shadows.
-- **`SurfaceCanvas` draws patterns as their flat colour and skips post-processing.** It
+- **`SurfaceCanvas` draws patterns as their flat colour and skips lighting and
+  post-processing.** It
   stays fast and simple for tests, CI and `--software`. `GLCanvas(effects=False)` does
   the same, so the golden tests still check that both canvases draw the same shapes.

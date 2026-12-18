@@ -642,6 +642,7 @@ def paint_beam(
             theme.lerp_color(fill, theme.BEAM_SHINE, 0.75),
             round_caps=False,
         )
+    canvas.shade_tube(a, b, width, gloss=0.8, strength=0.75)
 
 
 def paint_spring(canvas: Canvas, a: Point, b: Point, scale: float = 1.0) -> None:
@@ -709,6 +710,7 @@ def paint_wheel(
     # sidewall: a lighter band with grooves between the knobs
     canvas.circle(center, r * 0.86, theme.WHEEL_TREAD)
     canvas.circle(center, r * 0.76, theme.shade(theme.WHEEL, 1.05))
+    canvas.shade_sphere(center, r, gloss=0.15, strength=0.55)
     if r >= 10:
         for k in range(treads):
             a = angle + (k + 0.5) * math.tau / treads
@@ -735,6 +737,7 @@ def paint_wheel(
         end = (cx + math.cos(a) * rim_r * 0.84, cy - math.sin(a) * rim_r * 0.84)
         canvas.line(center, end, spoke_w + 2, theme.shade(theme.WHEEL_HUB, 0.75))
         canvas.line(center, end, spoke_w, theme.WHEEL_RIM)
+    canvas.shade_sphere(center, rim_r, gloss=0.85, strength=0.55)
     if r >= 10:
         # fixed sun glint on the upper right of the rim
         arc = [
@@ -799,6 +802,7 @@ def paint_node(canvas: Canvas, center: Point, radius_px: float) -> None:
     if r >= 5:
         canvas.circle(center, r * 0.34, theme.shade(theme.NODE, 0.7))
         canvas.circle((center[0] + r * 0.22, center[1] - r * 0.22), r * 0.2, theme.HIGHLIGHT)
+    canvas.shade_sphere(center, r, gloss=0.85, strength=0.8)
 
 
 def paint_ballast(
@@ -884,6 +888,7 @@ def paint_core(canvas: Canvas, center: Point, radius_px: float, angle: float) ->
             for t in (math.radians(d) for d in range(35, 80, 9))
         ]
         canvas.polyline(rim, max(1.5, r * 0.08), theme.shade(theme.CORE, 1.35))
+    canvas.shade_sphere(center, r, gloss=0.9, strength=0.85)
 
 
 def _sag_points(a: Point, b: Point, rest_px: float) -> list[Point]:
@@ -995,6 +1000,7 @@ def paint_balloon(
     ]
     canvas.polygon(inner, color)
     canvas.circle((center[0] - r * 0.32, center[1] - r * 0.4), r * 0.2, (*theme.HIGHLIGHT, 150))
+    canvas.shade_sphere((center[0], center[1] + r * 0.03), r * 0.92, gloss=0.75, strength=0.7)
 
 
 def paint_gyro(
@@ -1046,6 +1052,8 @@ def paint_piston(
     band = (a[0] + ux * cyl * 0.78, a[1] + uy * cyl * 0.78)
     band_end = (a[0] + ux * cyl * 0.9, a[1] + uy * cyl * 0.9)
     canvas.line(band, band_end, body_w, theme.PISTON_BAND, round_caps=False)
+    canvas.shade_tube(end, b, rod_w + 2, gloss=0.95, strength=0.8)
+    canvas.shade_tube(a, end, body_w + 2, gloss=0.6, strength=0.8)
 
 
 def paint_wing(

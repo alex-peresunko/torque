@@ -118,6 +118,14 @@ def rock() -> pygame.Surface:
 
 
 @functools.cache
+def crag() -> pygame.Surface:
+    """Distant mountainside: mottled rock with erosion streaks running down the slopes."""
+    mottle = _noise(61, 2.6)
+    gullies = _noise(62, 1.8, stretch=(1.0, 6.0))
+    return _to_surface(0.55 * mottle + 0.5 * gullies, 15.0)
+
+
+@functools.cache
 def haze() -> pygame.Surface:
-    """Soft, large-scale variation for distant hills and mountains."""
-    return _to_surface(_noise(51, 3.0) + 0.25 * _noise(52, 1.4), 10.0)
+    """Soft variation for distant hills, faint enough to read as far away."""
+    return _to_surface(0.6 * _noise(51, 3.0) + 0.4 * _noise(52, 1.4), 6.0)

@@ -33,7 +33,9 @@ from torque.game.ui import theme
 
 SAMPLES = 4
 _FLOATS = 14  # pos 2, uv 2, colour 4, local 2, shape 4
-_PLAIN, _DISC, _SEGMENT, _ELLIPSE, _RBOX, _RBORDER, _GLOW, _VIGNETTE, _DETAIL = range(9)
+(_PLAIN, _DISC, _SEGMENT, _ELLIPSE, _RBOX, _RBORDER, _GLOW, _VIGNETTE, _DETAIL, _SPHERE, _TUBE) = (
+    range(11)
+)
 
 _VERTEX = """
 #version 330
@@ -69,6 +71,19 @@ out vec4 f_color;
 
 float cover(float d) {
     return clamp(0.5 - d / max(fwidth(d), 1e-5), 0.0, 1.0);
+}
+
+// sun light on a surface of normal n (x right, y up, z toward the viewer): the colour
+// to add and how much to darken what is below, as premultiplied (spec, shadow)
+vec4 sunlit(vec3 n, float gloss, float strength) {
+    const vec3 L = normalize(vec3(0.55, 0.83, 0.8));
+    float diffuse = max(dot(n, L), 0.0);
+    float shadow = (1.0 - diffuse) * 0.62;
+    vec3 h = normalize(L + vec3(0.0, 0.0, 1.0));
+    float spec = pow(max(dot(n, h), 0.0), mix(6.0, 70.0, gloss)) * mix(0.15, 0.85, gloss);
+    // light bounced up from the ground brightens the lower rim a little
+    float bounce = pow(1.0 - n.z, 3.0) * max(-n.y, 0.0) * 0.25;
+    return vec4(vec3(spec + bounce * 0.5), max(shadow - bounce, 0.0)) * strength;
 }
 
 float round_box(vec2 p, vec2 half_size, float r) {
@@ -110,6 +125,30 @@ void main() {
     } else if (mode == 7) {  // vignette, local in [-1, 1]
         float d = length(v_local) / sqrt(2.0);
         a = pow(max(0.0, (d - 0.45) / 0.55), 1.6);
+    } else if (mode == 9) {  // sphere light over a disc of radius y; gloss, strength in rg
+        vec2 p = v_local / v_shape.y;
+        float cov = cover(length(v_local) - v_shape.y);
+        vec3 n = vec3(p.x, -p.y, sqrt(max(0.0, 1.0 - dot(p, p))));
+        f_color = sunlit(n, v_color.r, v_color.g) * cov;
+        return;
+    } else if (mode == 10) {  // tube light over a segment as mode 2; uv: unit normal
+        float s = v_local.x;
+        float along = s - clamp(s, 0.0, v_shape.y);
+        float d;
+        if (v_shape.w > 0.5) {
+            d = length(vec2(along, v_local.y)) - v_shape.z;
+        } else {
+            vec2 q = vec2(abs(s - v_shape.y * 0.5) - v_shape.y * 0.5, abs(v_local.y) - v_shape.z);
+            d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+            along = 0.0;
+        }
+        vec2 nrm = v_uv;
+        vec2 dir = vec2(nrm.y, -nrm.x);
+        vec2 off = (dir * along + nrm * v_local.y) / v_shape.z;  // screen px, y down
+        off /= max(1.0, length(off));
+        vec3 n = vec3(off.x, -off.y, sqrt(max(0.0, 1.0 - dot(off, off))));
+        f_color = sunlit(n, v_color.r, v_color.g) * cover(d);
+        return;
     } else if (mode == 8) {  // colour scaled by a repeating grey detail texture
         vec3 detail = texture(u_patterns, vec3(v_uv, v_shape.y)).rgb;
         vec3 lit = min(v_color.rgb * detail * 2.0, vec3(1.0));
@@ -243,6 +282,35 @@ class GLCanvas(Canvas):
         self.ctx.enable_only(moderngl.BLEND)
         self.ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
         self.main.msaa.clear(0.0, 0.0, 0.0, 1.0)
+
+    def shade_sphere(
+        self, center: Point, radius: float, *, gloss: float = 0.5, strength: float = 1.0
+    ) -> None:
+        if not self.effects or radius < 2.0:
+            return
+        cx, cy = center
+        m = radius + 1.0
+        self._sdf_quad(
+            (cx - m, cy - m, cx + m, cy + m),
+            (-m, -m, m, m),
+            (round(gloss * 255), round(strength * 255), 0, 255),
+            (_SPHERE, radius, 0.0, 0.0),
+        )
+
+    def shade_tube(
+        self,
+        a: Point,
+        b: Point,
+        width: float,
+        *,
+        gloss: float = 0.5,
+        strength: float = 1.0,
+        round_caps: bool = True,
+    ) -> None:
+        if not self.effects or width < 2.0:
+            return
+        params = (round(gloss * 255), round(strength * 255), 0, 255)
+        self._segment(a, b, width, params, round_caps=round_caps, mode=_TUBE)
 
     def post_process(self, sun: Point) -> None:
         if not self.effects or len(self._stack) != 1:
@@ -704,14 +772,21 @@ class GLCanvas(Canvas):
         )
 
     def _segment(
-        self, a: Point, b: Point, width: float, color: AnyColor, *, round_caps: bool
+        self,
+        a: Point,
+        b: Point,
+        width: float,
+        color: AnyColor,
+        *,
+        round_caps: bool,
+        mode: int = _SEGMENT,
     ) -> None:
         ax, ay = a
         dx, dy = b[0] - ax, b[1] - ay
         length = math.hypot(dx, dy)
         half = width / 2
         if length < 1e-6:
-            if round_caps:
+            if round_caps and mode == _SEGMENT:
                 self._disc(a, half, color)
             return
         ux, uy = dx / length, dy / length
@@ -726,11 +801,11 @@ class GLCanvas(Canvas):
             (ax + ux * s0 + nx * across, ay + uy * s0 + ny * across, s0, across),
         )
         c = _rgba(color)
-        shape = (float(_SEGMENT), length, half, 1.0 if round_caps else 0.0)
+        shape = (float(mode), length, half, 1.0 if round_caps else 0.0)
         data = self._data
         for i in (0, 1, 2, 0, 2, 3):
             x, y, lx, ly = corners[i]
-            data.extend((x, y, 0.0, 0.0, *c, lx, ly, *shape))
+            data.extend((x, y, nx, ny, *c, lx, ly, *shape))
 
     def _round_box(
         self, rect: RectLike, color: AnyColor, radius: float, *, border: float = 0.0

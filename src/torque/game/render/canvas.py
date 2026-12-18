@@ -250,6 +250,28 @@ class Canvas(ABC):
     # ---- state ---------------------------------------------------------------------------
 
     @abstractmethod
+    def shade_sphere(
+        self, center: Point, radius: float, *, gloss: float = 0.5, strength: float = 1.0
+    ) -> None:
+        """Light the round thing already drawn at ``center`` as a sphere in the sun (upper
+        right): its far side darkens and a specular highlight appears; ``gloss`` 0 (matte)
+        to 1 (polished). A GPU effect; the software canvas skips it."""
+
+    @abstractmethod
+    def shade_tube(
+        self,
+        a: Point,
+        b: Point,
+        width: float,
+        *,
+        gloss: float = 0.5,
+        strength: float = 1.0,
+        round_caps: bool = True,
+    ) -> None:
+        """Light the bar already drawn from ``a`` to ``b`` as a round tube in the sun, like
+        :meth:`shade_sphere`. A GPU effect; the software canvas skips it."""
+
+    @abstractmethod
     def post_process(self, sun: Point) -> None:
         """Finish the world drawn so far like a camera would see it: bloom around bright
         areas, light shafts from ``sun`` and a gentle colour grade. Call it once a frame on
@@ -436,6 +458,23 @@ class SurfaceCanvas(Canvas):
         setattr(rect, anchor, (round(pos[0]), round(pos[1])))
         self.surface.blit(image, rect)
         return rect
+
+    def shade_sphere(
+        self, center: Point, radius: float, *, gloss: float = 0.5, strength: float = 1.0
+    ) -> None:
+        """Software parts keep their painted highlights only."""
+
+    def shade_tube(
+        self,
+        a: Point,
+        b: Point,
+        width: float,
+        *,
+        gloss: float = 0.5,
+        strength: float = 1.0,
+        round_caps: bool = True,
+    ) -> None:
+        """Software parts keep their painted highlights only."""
 
     def post_process(self, sun: Point) -> None:
         """Software frames are left as drawn."""

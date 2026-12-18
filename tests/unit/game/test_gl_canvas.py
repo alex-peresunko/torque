@@ -148,3 +148,20 @@ def test_effects_can_be_switched_off(canvas: GLCanvas) -> None:
     canvas.pattern(box, textures.soil(), (120, 90, 60), origin=(0, 0), tile=60)
     canvas.post_process((150, 30))
     assert _region(canvas, pygame.Rect(10, 10, 180, 100)).std(axis=0).max() < 1
+
+
+def test_a_sphere_is_lit_from_the_upper_right(canvas: GLCanvas) -> None:
+    canvas.fill_rect(pygame.Rect(0, 0, *SIZE), (0, 0, 0))
+    canvas.circle((100, 60), 40, (160, 160, 160))
+    canvas.shade_sphere((100, 60), 40)
+    lit, shaded = sum(_px(canvas, 120, 40)), sum(_px(canvas, 75, 85))
+    assert lit > shaded + 120
+    assert _px(canvas, 30, 60) == (0, 0, 0)  # nothing outside the disc
+
+
+def test_a_tube_is_lit_on_its_upper_side(canvas: GLCanvas) -> None:
+    canvas.fill_rect(pygame.Rect(0, 0, *SIZE), (0, 0, 0))
+    canvas.line((20, 60), (180, 60), 30, (160, 160, 160), round_caps=False)
+    canvas.shade_tube((20, 60), (180, 60), 30, round_caps=False)
+    assert sum(_px(canvas, 100, 50)) > sum(_px(canvas, 100, 71)) + 90
+    assert _px(canvas, 100, 90) == (0, 0, 0)
