@@ -252,6 +252,10 @@ class VehicleDesign(_Model):
         total += len(self.gyros) * catalog.gyro.mass
         return total
 
+    def lift(self, catalog: Catalog = DEFAULT_CATALOG) -> float:
+        """Upward pull of all the balloons, in newtons."""
+        return len(self.balloons) * catalog.balloon.lift
+
     # ---- editing -------------------------------------------------------------------------
 
     def _next_id(self) -> int:

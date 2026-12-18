@@ -10,6 +10,7 @@ import pygame
 
 from torque.domain.daily import daily_seed, today
 from torque.domain.design import VehicleDesign
+from torque.domain.parts import Catalog
 from torque.domain.persistence import PersistenceError
 from torque.domain.sharing import Challenge, SharingError, decode_any, encode_design
 from torque.domain.validation import Severity, has_errors
@@ -54,6 +55,18 @@ Modal = TextPrompt | ListPicker
 
 def _ctrl(event: pygame.event.Event) -> bool:
     return bool(event.mod & (pygame.KMOD_CTRL | pygame.KMOD_META))
+
+
+def weight_row(design: VehicleDesign, catalog: Catalog, gravity: float) -> list[tuple[str, str]]:
+    """What the vehicle presses down with once its balloons pull up: shown only with
+    balloons, since otherwise it equals the mass."""
+    if not design.balloons:
+        return []
+    lifted = design.lift(catalog) / abs(gravity)
+    weight = design.mass(catalog) - lifted
+    if weight <= 0.0:
+        return [("Weight", f"floats (balloons lift {lifted:.0f})")]
+    return [("Weight", f"{weight:.0f} kg (balloons lift {lifted:.0f})")]
 
 
 class BuildScene(Scene):
@@ -579,6 +592,7 @@ class BuildScene(Scene):
         y += 42
         stats = [
             ("Mass", f"{design.mass(catalog):.0f} kg"),
+            *weight_row(design, catalog, self.ctx.config.physics.gravity),
             (
                 "Parts",
                 f"{len(design.nodes)} nodes  {len(design.links)} links  "
