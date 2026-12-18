@@ -47,6 +47,24 @@ force, smoothed over `response_s` (1/60 s) to ignore solver spikes, exceeds the 
 axle breaks, the wheel and its motor come off the vehicle. The defaults let the starter buggy
 take bumps and jumps but snap joints on a hard landing from about 6 m.
 
+**Water.** In a River's water every part is pushed up by the weight of the water it
+displaces (all of it when fully under, a share when partly), at the middle of its wet piece.
+Values live in `WaterSpec`.
+
+| Part | Displaces | Floats? |
+|---|---|---|
+| Core | 9 kg | yes (5 kg) |
+| Node | 0.2 kg | no |
+| Beam | 4 kg/m | yes (2 kg/m) |
+| Wing | 3 kg/m | yes (1 kg/m) |
+| Skid | 1 kg/m | no |
+| Wheel | half its mass | no |
+
+Ballast, and the mass springs, ropes, hinges, balloons, thrusters and gyros add to their node
+or link, displace nothing. Under water each part drags with −60·size·|v|·v N (size is a
+round part's diameter or a link's length); a wheel's drag acts 0.6 × its radius below its
+centre, so spinning it paddles. The driver lasts 3 s with the core fully under water.
+
 **Rules**
 - Budget: 1000.
 - Wind (see the README): balloons and wings use their speed through the air (vehicle

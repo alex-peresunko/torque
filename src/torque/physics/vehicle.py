@@ -1,5 +1,6 @@
 """Runtime vehicle: pymunk bodies and joints built from a design, plus battery, motors,
-actuators (thrusters, pistons, hinges), gyros, balloons, wing aerodynamics and breaking.
+actuators (thrusters, pistons, hinges), gyros, balloons, wing aerodynamics, water and
+breaking.
 
 Created by :class:`torque.physics.factory.VehicleFactory`. Call :meth:`Vehicle.before_step`
 before and :meth:`Vehicle.after_step` after every physics step.
@@ -14,8 +15,11 @@ from dataclasses import dataclass, field
 import pymunk
 
 from torque.domain.design import LinkKind, WheelKind
-from torque.domain.parts import TyreSpec
+from torque.domain.parts import TyreSpec, WaterSpec
+from torque.physics.terrain.pools import Pool, level_in
 from torque.physics.wind import PUSH_K, STILL_AIR, AirFlow
+
+Point = tuple[float, float]
 
 
 @dataclass(slots=True, eq=False)
@@ -176,6 +180,21 @@ class WheelPart:
         return self.motor is not None
 
 
+@dataclass(slots=True, eq=False)
+class FloatPart:
+    """A body the water acts on: a round part (``radius``) or a rigid link (``segment``)."""
+
+    body: pymunk.Body
+    displaced_kg: float
+    """Water it pushes aside when fully under: its buoyancy is this weight."""
+    size: float
+    """Its size across the flow, for drag."""
+    radius: float = 0.0
+    segment: pymunk.Segment | None = None
+    paddle_m: float = 0.0
+    """For wheels: how far below the centre the water grips the spinning tyre."""
+
+
 class Vehicle:
     def __init__(
         self,
@@ -189,6 +208,7 @@ class Vehicle:
         gravity: float = 9.81,
         joint_response_s: float = 0.0,
         tyre: TyreSpec | None = None,
+        water: WaterSpec | None = None,
         thrusters: dict[int, ThrusterPart] | None = None,
         hinges: dict[int, HingePart] | None = None,
         balloons: dict[int, BalloonPart] | None = None,
@@ -211,6 +231,11 @@ class Vehicle:
         self._wind_parts: list[tuple[pymunk.Body, float]] = []
         self._wind_parts_for = -1
         """Broken-link count the wind-part list was made for."""
+        self.pools: list[Pool] = []
+        """The water around the vehicle this step (set by the session before each step)."""
+        self.water = water or WaterSpec()
+        self._floats: list[FloatPart] | None = None
+        self._gravity = abs(gravity)
         self.actuators_on = False
         """Pistons extended and hinges swung."""
         self.battery_capacity_j = battery_capacity_j
@@ -367,6 +392,7 @@ class Vehicle:
         self._apply_aero(dt)
         self._apply_balloons(dt)
         self._apply_wind()
+        self._apply_water(dt)
         self._drive_gyros(dt)
         self._drive_pistons(dt)
         self._drive_hinges()
@@ -436,6 +462,91 @@ class Vehicle:
             for lk in self.links.values()
             if lk.body is not None and not lk.broken and lk.aero_k <= 0.0
         ]
+        return parts
+
+    def _apply_water(self, dt: float) -> None:
+        """Buoyancy and drag on every part under water, attached or not.
+
+        Buoyancy is the weight of the displaced water, pushing up at the middle of the part's
+        wet piece, so a floating frame rights itself. Drag uses the water's speed past the
+        wet piece; a wheel's is taken low on its tyre, so spinning it paddles."""
+        if not self.pools:
+            return
+        if self._floats is None:
+            self._floats = self.float_parts()
+        spec = self.water
+        for part in self._floats:
+            wet, centre = self.wetness(part)
+            if wet <= 0.0:
+                continue
+            body = part.body
+            body.apply_force_at_world_point((0.0, part.displaced_kg * self._gravity * wet), centre)
+            probe = (centre[0], centre[1] - part.paddle_m)
+            v = body.velocity_at_world_point(probe)
+            speed = v.length
+            if speed == 0.0:
+                continue
+            arm = math.hypot(probe[0] - body.position.x, probe[1] - body.position.y)
+            reach = 1.0 / body.mass + arm * arm / body.moment
+            drag = min(spec.drag_k * part.size * wet * speed * speed, 0.5 * speed / dt / reach)
+            body.apply_force_at_world_point(v * (-drag / speed), probe)
+
+    def in_water(self) -> bool:
+        """True while any part of the vehicle is in the water."""
+        if not self.pools:
+            return False
+        if self._floats is None:
+            self._floats = self.float_parts()
+        return any(self.wetness(p)[0] > 0.0 for p in self._floats)
+
+    def wetness(self, part: FloatPart) -> tuple[float, Point]:
+        """How much of ``part`` is under water (0-1) and the middle of its wet piece."""
+        body = part.body
+        if part.segment is None:
+            x, y = body.position
+            level = level_in(self.pools, x)
+            if level is None:
+                return 0.0, (x, y)
+            return _circle_under(level - y, part.radius), (x, y)
+        a = body.local_to_world(part.segment.a)
+        b = body.local_to_world(part.segment.b)
+        level = level_in(self.pools, (a.x + b.x) / 2)
+        if level is None:
+            return 0.0, (a.x, a.y)
+        return _segment_under((a.x, a.y), (b.x, b.y), level)
+
+    def float_parts(self) -> list[FloatPart]:
+        """Every body the water acts on, with how much water it displaces."""
+        spec = self.water
+        parts = [
+            FloatPart(
+                n.body,
+                spec.core_kg if n.is_core else spec.node_kg,
+                2.0 * n.shape.radius,
+                radius=n.shape.radius,
+            )
+            for n in self.nodes.values()
+        ]
+        per_m = {
+            LinkKind.BEAM: spec.beam_kg_per_m,
+            LinkKind.WING: spec.wing_kg_per_m,
+            LinkKind.SKID: spec.skid_kg_per_m,
+        }
+        for lk in self.links.values():
+            if lk.body is not None and lk.shape is not None:
+                kg = per_m.get(lk.kind, spec.beam_kg_per_m) * lk.rest_length
+                parts.append(FloatPart(lk.body, kg, lk.rest_length, segment=lk.shape))
+        for w in self.wheels.values():
+            r = w.shape.radius
+            parts.append(
+                FloatPart(
+                    w.body,
+                    spec.wheel_share * w.body.mass,
+                    2.0 * r,
+                    radius=r,
+                    paddle_m=spec.paddle * r,
+                )
+            )
         return parts
 
     def _drive_gyros(self, dt: float) -> None:
@@ -630,3 +741,28 @@ class Vehicle:
                     seen.add(nxt)
                     queue.append(nxt)
         return seen
+
+
+def _circle_under(depth: float, radius: float) -> float:
+    """Share of a circle's area under a water line ``depth`` above its centre."""
+    if depth <= -radius:
+        return 0.0
+    if depth >= radius:
+        return 1.0
+    h = -depth  # distance from the centre down to the line
+    area = radius * radius * math.acos(h / radius) - h * math.sqrt(radius * radius - h * h)
+    return area / (math.pi * radius * radius)
+
+
+def _segment_under(a: Point, b: Point, level: float) -> tuple[float, Point]:
+    """Share of segment a-b under ``level``, and the middle of that wet piece."""
+    a_wet, b_wet = a[1] < level, b[1] < level
+    if a_wet and b_wet:
+        return 1.0, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    if not a_wet and not b_wet:
+        return 0.0, a
+    t = (level - a[1]) / (b[1] - a[1])
+    cross = (a[0] + (b[0] - a[0]) * t, level)
+    end = a if a_wet else b
+    share = t if a_wet else 1.0 - t
+    return share, ((end[0] + cross[0]) / 2, (end[1] + cross[1]) / 2)

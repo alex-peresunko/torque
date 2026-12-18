@@ -41,6 +41,7 @@ from torque.game.render.hud import (
 )
 from torque.game.render.sparks import Sparks
 from torque.game.render.storm_fx import StormFx
+from torque.game.render.water_fx import Splashes, draw_water
 from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.ui import theme
 from torque.game.ui.clipboard import copy_text
@@ -160,6 +161,7 @@ class RunScene(Scene):
         self.sparks = Sparks(self.seed)
         self.gusts = Gusts(self.seed)
         self.storm_fx = StormFx(self.seed)
+        self.splashes = Splashes(self.seed)
         self.shake = 0.0
         """Camera shake amplitude, metres; decays each frame."""
         self._sky_look = 0.0
@@ -310,6 +312,7 @@ class RunScene(Scene):
         for strike in strikes:
             self.sounds.strike(strike)
         self.storm_fx.update(dt * speed * scale, strikes, self.session.vehicle)
+        self._update_water(dt * speed * scale)
         x, y = self.poses.position(self.session.vehicle.core.body, self.stepper.alpha)
         # the camera eases over simulated time, so it keeps up when fast-forwarding
         if self.crash_age is not None:
@@ -383,6 +386,16 @@ class RunScene(Scene):
         if self.modal is not None:
             self.modal.draw(canvas, fonts)
 
+    def _update_water(self, dt: float) -> None:
+        session = self.session
+        splashes = session.take_splashes()
+        if splashes:
+            self.sounds.splash(max(speed for _, _, speed in splashes))
+        core = session.vehicle.core.body.position
+        diver = (core.x, core.y) if session.under_s > 0.0 else None
+        surface = session.terrain.generator.water_level(core.x)
+        self.splashes.update(dt, splashes, diver, surface)
+
     def _sky_raise(self, x: float, dt: float) -> float:
         """How far to raise the view so a storm cloud or high flock near the driver is in
         sight (m)."""
@@ -436,6 +449,7 @@ class RunScene(Scene):
             canvas, self.camera, terrain, self.ctx.fonts, self.start_x, best_m=self.best_m
         )
         draw_fuel_boxes(canvas, self.camera, self.session.fuel)
+        draw_water(canvas, self.camera, terrain, self.session.time, front=False)
         self.storm_fx.draw_clouds(canvas, self.camera, self.session.storms, self.session.time)
         if self.ghost is not None and self.ghost_poses is not None:
             with self.ghost_poses.blended(self.stepper.alpha):
@@ -443,6 +457,8 @@ class RunScene(Scene):
         self.dust.draw(canvas, self.camera)
         with self.poses.blended(self.stepper.alpha):
             draw_vehicle(canvas, self.camera, self.session.vehicle, terrain.generator.height)
+        draw_water(canvas, self.camera, terrain, self.session.time, front=True)
+        self.splashes.draw(canvas, self.camera)
         self.sparks.draw(canvas, self.camera)
         draw_birds(canvas, self.camera, self.session.birds, self.session.time)
         self.storm_fx.draw_pops(canvas, self.camera)

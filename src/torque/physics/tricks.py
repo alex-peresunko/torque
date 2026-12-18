@@ -79,6 +79,7 @@ class TrickTracker:
         touching = {w.wheel_id for w in wheels if _touching(w.body)}
         wheel_bodies = {id(w.body) for w in vehicle.wheels.values()}
         other = any(_touching(b) for b in _frame_bodies(vehicle) if id(b) not in wheel_bodies)
+        other = other or vehicle.in_water()  # floating is not flying
         vx = vehicle.velocity[0]
         front = None
         if len(wheels) >= 2 and abs(vx) >= WHEELIE_MIN_SPEED:

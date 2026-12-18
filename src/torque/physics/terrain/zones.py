@@ -30,6 +30,7 @@ class ZoneKind(StrEnum):
     CANYON = "canyon"
     JUMPS = "jumps"
     CAVE = "cave"
+    RIVER = "river"
 
     @property
     def display_name(self) -> str:
@@ -44,6 +45,7 @@ _TITLES = {
     ZoneKind.CANYON: "Canyon",
     ZoneKind.JUMPS: "Jump Park",
     ZoneKind.CAVE: "Cavern",
+    ZoneKind.RIVER: "River",
 }
 
 
@@ -85,12 +87,18 @@ STYLES: dict[ZoneKind, ZoneStyle] = {
         features=((FeatureKind.ROCKS, 1.0),),
         spacing_m=(12.0, 20.0),
     ),
+    ZoneKind.RIVER: ZoneStyle(
+        hills=(0.6, 0.25, 0.08, 0.03),
+        features=((FeatureKind.POOL, 1.0),),
+        spacing_m=(14.0, 22.0),
+    ),
 }
 
 FIRST_CYCLE = (
     ZoneKind.HILLS,
     ZoneKind.ROCKS,
     ZoneKind.CANYON,
+    ZoneKind.RIVER,
     ZoneKind.CAVE,
     ZoneKind.BADLANDS,
     ZoneKind.JUMPS,

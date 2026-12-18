@@ -67,6 +67,7 @@ SCENERY: dict[ZoneKind, theme.Scenery] = {
     ZoneKind.CANYON: theme.CANYON_SCENERY,
     ZoneKind.JUMPS: theme.JUMPS_SCENERY,
     ZoneKind.CAVE: theme.CAVE_SCENERY,
+    ZoneKind.RIVER: theme.RIVER_SCENERY,
 }
 _FADE_M = 24.0
 """Width of the cross-fade between the scenery of two neighbouring zones."""

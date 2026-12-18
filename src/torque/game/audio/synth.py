@@ -313,6 +313,22 @@ def caw() -> Signal:
     return normalise(mix((squawk(41, 0.16), 1.0), (squawk(42, 0.2), 0.9), offset=(0, 0.22)), 0.6)
 
 
+def splash() -> Signal:
+    """Something hitting water: a hollow plop, then the hiss of falling spray."""
+    plop = envelope(tone((380, 140), 0.12, curve=0.6), 0.002, 0.05)
+    spray = envelope(highpass(lowpass(noise(0.5, 51), 5_000), 900), 0.02, 0.18)
+    return normalise(mix((plop, 0.8), (spray, 0.9), offset=(0, 0.03)), 0.7)
+
+
+def glug() -> Signal:
+    """The driver going under: a few sinking bubbles."""
+    parts = [
+        (envelope(tone((300 + 90 * i, 520 + 60 * i), 0.09, curve=0.5), 0.004, 0.04), 0.8)
+        for i in range(4)
+    ]
+    return normalise(mix(*parts, offset=(0, 0.16, 0.3, 0.47)), 0.6)
+
+
 def power_down() -> Signal:
     sweep = tone((420, 60), 0.9, triangle, curve=0.5)
     return normalise(envelope(lowpass(sweep, 1_400), 0.01, 0.4), 0.6)
@@ -382,6 +398,8 @@ ONE_SHOTS: dict[str, Callable[[], Signal]] = {
     "thunder": thunder,
     "pop": pop,
     "caw": caw,
+    "splash": splash,
+    "glug": glug,
 }
 """Sounds played once per event."""
 

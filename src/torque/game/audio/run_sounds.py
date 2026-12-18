@@ -32,8 +32,12 @@ _ENDINGS = {
     EndReason.FELL_APART: "crash",
     EndReason.OUT_OF_ENERGY: "power_down",
     EndReason.STUCK: "stuck",
+    EndReason.DROWNED: "glug",
 }
 
+
+_SPLASH_GAP_S = 0.25
+"""Least time between two splash sounds, so a bobbing frame doesn't chatter."""
 
 ENGINE_LEVEL = 0.85
 """Channel volume of the engine; its loudness under load is part of the synthesis."""
@@ -54,6 +58,7 @@ class RunSounds:
         self._broken_links = 0
         self._detached = 0
         self._popped = 0
+        self._splash_wait = 0.0
         self._thud_cooldown = 0.0
         self.last_impact = 0.0
         """Strongest ground impact (N·s) in the last update, for screen shake."""
@@ -75,6 +80,7 @@ class RunSounds:
             self._run_delayed(dt)
             return
         vehicle = session.vehicle
+        self._splash_wait = max(0.0, self._splash_wait - dt)
         self._engine()
         thrusting = any(t.firing for t in vehicle.thrusters.values())
         self._loop("thrust", 0.9 if thrusting else 0.0, dt, rate=14.0)
@@ -99,6 +105,13 @@ class RunSounds:
         """Thunder for a bolt, louder the closer it hit."""
         distance = abs(strike.hit[0] - self.session.vehicle.position[0])
         self.audio.play("thunder", max(0.35, 1.0 - distance / 40.0))
+
+    def splash(self, speed: float) -> None:
+        """Something hit the water; harder hits are louder."""
+        if self._splash_wait > 0.0:
+            return
+        self._splash_wait = _SPLASH_GAP_S
+        self.audio.play("splash", min(1.0, 0.35 + speed / 8.0))
 
     def zone_entered(self) -> None:
         self.audio.play("chime", 0.6)

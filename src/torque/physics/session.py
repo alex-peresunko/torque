@@ -27,6 +27,8 @@ _ROOF_HIT_ABOVE_M = 1.5
 """A core touching terrain this far above the ground below it hit a roof or a cliff."""
 _MAX_IMPACTS = 64
 """Cap on queued impacts, in case nobody drains them (headless runs)."""
+_WATER_REACH_M = 12.0
+"""Pools this close to the core reach the vehicle (it is never longer than this)."""
 
 
 class ThrottleMode(StrEnum):
@@ -40,6 +42,7 @@ class EndReason(StrEnum):
     STUCK = "stuck"
     OUT_OF_ENERGY = "out_of_energy"
     FELL_APART = "fell_apart"
+    DROWNED = "drowned"
     USER_ABORT = "user_abort"
 
     @property
@@ -58,6 +61,7 @@ _DESCRIPTIONS = {
     EndReason.STUCK: "Stuck: no forward progress.",
     EndReason.OUT_OF_ENERGY: "Out of energy.",
     EndReason.FELL_APART: "The vehicle fell apart.",
+    EndReason.DROWNED: "The driver went under for too long.",
     EndReason.USER_ABORT: "Run aborted.",
 }
 
@@ -157,6 +161,12 @@ class RunSession:
         self._progress_t = 0.0
         self._stopped_since: float | None = None
         self._round_parts = self.vehicle.round_parts()
+        self.under_s = 0.0
+        """How long the core has been fully under water, without coming up for air."""
+        self.splashes: list[tuple[float, float, float]] = []
+        """Parts that broke the water surface since the last :meth:`take_splashes`:
+        (x, level, speed)."""
+        self._wet: set[int] = set()
         self.tunnel_fixes = 0
         """Times a part that went through the ground in one step was put back on top."""
 
@@ -174,6 +184,11 @@ class RunSession:
     def speed(self) -> float:
         vx, vy = self.vehicle.velocity
         return math.hypot(vx, vy)
+
+    @property
+    def breath(self) -> float:
+        """Air the driver has left, 1 (full) to 0 (drowned)."""
+        return max(0.0, 1.0 - self.under_s / self.vehicle.water.breath_s)
 
     @property
     def is_over(self) -> bool:
@@ -242,6 +257,7 @@ class RunSession:
         throttle = 1.0 if self.throttle_mode is ThrottleMode.AUTO else self.manual_throttle
         self.vehicle.set_throttle(throttle)
         self._feel_wind()
+        self._feel_water()
         self.vehicle.before_step(self.world.dt)
         before = [(b.position.x, b.position.y) for b, _ in self._round_parts]
         self.world.step()
@@ -250,6 +266,7 @@ class RunSession:
         self.steps += 1
         self._collect_fuel()
         self._weather_sky()
+        self._hold_breath()
         x = self.vehicle.position[0]
         self._max_x = max(self._max_x, x)
         self.terrain.update(x)
@@ -261,6 +278,7 @@ class RunSession:
         if not self.is_over:
             return
         self._feel_wind()
+        self._feel_water()
         self.vehicle.before_step(self.world.dt)
         before = [(b.position.x, b.position.y) for b, _ in self._round_parts]
         self.world.step()
@@ -275,6 +293,46 @@ class RunSession:
             self.vehicle.air = STILL_AIR  # still air, or sheltered in a cave
         else:
             self.vehicle.air = self.wind.flow(x, gen.height(x), self.world.time)
+
+    def _feel_water(self) -> None:
+        x = self.vehicle.position[0]
+        pools = self.terrain.generator.pools_between(x - _WATER_REACH_M, x + _WATER_REACH_M)
+        self.vehicle.pools = pools
+        if pools:
+            self._watch_splashes()
+        else:
+            self._wet.clear()
+
+    def _watch_splashes(self) -> None:
+        """Note every round part that just went into the water or came out of it."""
+        for body, radius in self._round_parts:
+            x, y = body.position
+            level = self.terrain.generator.water_level(x)
+            key = id(body)
+            wet = level is not None and y - radius < level
+            if wet == (key in self._wet):
+                continue
+            if wet:
+                self._wet.add(key)
+            else:
+                self._wet.discard(key)
+            speed = abs(body.velocity.y)
+            if level is not None and speed > 1.0 and len(self.splashes) < _MAX_IMPACTS:
+                self.splashes.append((x, level, speed))
+
+    def _hold_breath(self) -> None:
+        core = self.vehicle.core
+        x, y = core.body.position
+        level = self.terrain.generator.water_level(x)
+        if level is not None and y + core.shape.radius < level:
+            self.under_s += self.world.dt
+        else:
+            self.under_s = 0.0
+
+    def take_splashes(self) -> list[tuple[float, float, float]]:
+        """Return and clear the splashes since the last call (for sound, effects)."""
+        splashes, self.splashes = self.splashes, []
+        return splashes
 
     def run_for(self, seconds: float) -> None:
         for _ in range(round(seconds / self.world.dt)):
@@ -385,6 +443,9 @@ class RunSession:
         now = self.world.time
         if self._core_hit:
             self._end(EndReason.CORE_HIT_ROOF if self._core_hit_roof else EndReason.CORE_HIT_GROUND)
+            return
+        if self.under_s >= self.vehicle.water.breath_s:
+            self._end(EndReason.DROWNED)
             return
 
         if self._max_x >= self._progress_x + self.rules.stuck_min_progress_m:

@@ -90,15 +90,22 @@ banner:
 | Rolling Hills | Big climbs and descents: power, grip and balance |
 | Rock Field | Fields of jagged rocks: ground clearance and suspension |
 | Canyon | Ditches and sheer-walled gaps: wheelbase (or speed) to cross them |
+| River | Basins of deep water: float across, jump it, or drive through before the driver runs out of air |
 | Badlands | Step-ups and ledge drops: climbing faces without flipping |
 | Cavern | A rock roof 5–6 m up with stalactites, and a cliff over the mouth: stay low, balloons burst on the rock |
 | Jump Park | Kickers with sheer drops: stability in the air and surviving the landing |
 
-The first six hard zones come in the order Rolling Hills, Rock Field, Canyon, Cavern,
-Badlands, Jump Park. The driver touching a cave roof or cliff crashes just as on the ground,
+The first seven hard zones come in the order Rolling Hills, Rock Field, Canyon, River,
+Cavern, Badlands, Jump Park. The driver touching a cave roof or cliff crashes just as on the ground,
 and the cliff rises far into the sky, so a flying vehicle has to come down and go through.
 After that the zones are drawn at random and keep growing in size and density. The starter buggy usually ends in its first Canyon (about
 300 m); a well-built vehicle can go much further.
+
+**Water** fills the River's basins (1.6–4.5 m deep, growing with each River). Every part is
+pushed up by the water it displaces: beams, wings and the driver's cabin float; nodes, skids,
+ballast and wheels sink. Water drags hard on anything moving through it, and a spinning wheel
+paddles slowly forward. If the driver stays fully under water for 3 s, the run ends; the HUD
+counts down the air left.
 
 **Wind** blows against you in every zone after the first (caves are sheltered): a breeze in some, a gale in
 others (the zone banner says which), gusting and with updrafts and downdrafts. Near the

@@ -56,6 +56,7 @@ _REASON_COLORS: dict[EndReason, theme.Color] = {
     EndReason.FELL_APART: theme.ERROR,
     EndReason.STUCK: theme.WARN,
     EndReason.OUT_OF_ENERGY: theme.WARN,
+    EndReason.DROWNED: theme.ERROR,
     EndReason.USER_ABORT: theme.TEXT_DIM,
 }
 _REASON_TITLES: dict[EndReason, str] = {
@@ -64,6 +65,7 @@ _REASON_TITLES: dict[EndReason, str] = {
     EndReason.FELL_APART: "Fell apart",
     EndReason.STUCK: "Stuck",
     EndReason.OUT_OF_ENERGY: "Out of energy",
+    EndReason.DROWNED: "Sunk",
     EndReason.USER_ABORT: "Run stopped",
 }
 
@@ -217,6 +219,12 @@ def _draw_badges(canvas: Canvas, fonts: theme.Fonts, session: RunSession, speed:
 
     if any(t.firing for t in vehicle.thrusters.values()):
         pill = _place_pill(canvas, fonts, "THRUST", right, y, fill=theme.FLAME_OUTER)
+        right -= pill.width + 8
+
+    if session.under_s > 0.0 and session.result is None:
+        left = session.breath * vehicle.water.breath_s
+        air = theme.ERROR if session.breath < 0.5 else theme.WARN
+        pill = _place_pill(canvas, fonts, f"AIR {left:.1f} s", right, y, fill=air)
         right -= pill.width + 8
 
     wind = _wind_speed(vehicle)

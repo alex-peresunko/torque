@@ -30,6 +30,8 @@ class FeatureKind(StrEnum):
     """Ramp up, then a sheer drop: a jump."""
     ROCKS = "rocks"
     """A field of jagged rocks."""
+    POOL = "pool"
+    """A wide basin full of water: float across it, jump it or wade through quickly."""
     STALACTITE = "stalactite"
     """A rock fang hanging from a cave roof; its height is how far it hangs down."""
 
@@ -162,6 +164,23 @@ def rocks(rng: random.Random, x0: float, severity: float) -> Feature:
     return Feature(FeatureKind.ROCKS, _shift(x0, clean))
 
 
+def pool(rng: random.Random, x0: float, severity: float) -> Feature:
+    """A basin with sloping banks; the river fills it nearly to the brim."""
+    d = min(4.5, rng.uniform(1.6, 2.2) + 0.8 * (severity - 1.0))
+    floor = min(24.0, rng.uniform(4.0, 7.0) * severity**0.8)
+    down = _run(d, rng.uniform(30, 40))
+    up = _run(d, rng.uniform(19, 26))
+    rel = [
+        (0.0, 0.0),
+        (down * 0.5, -d * 0.62),
+        (down, -d),
+        (down + floor, -d),
+        (down + floor + up * 0.5, -d * 0.55),
+        (down + floor + up, 0.0),
+    ]
+    return Feature(FeatureKind.POOL, _shift(x0, rel))
+
+
 def stalactite(rng: random.Random, x0: float, length: float) -> Feature:
     """A jagged fang ``length`` metres long, hanging down from the roof at ``x0``."""
     width = rng.uniform(1.0, 1.6) + 0.6 * length
@@ -183,4 +202,5 @@ BUILDERS = {
     FeatureKind.GAP: gap,
     FeatureKind.KICKER: kicker,
     FeatureKind.ROCKS: rocks,
+    FeatureKind.POOL: pool,
 }

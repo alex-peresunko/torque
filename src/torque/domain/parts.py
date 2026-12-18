@@ -317,6 +317,31 @@ class TyreSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class WaterSpec:
+    """How parts behave in a River's water.
+
+    Each part displaces some water: fully under, it is pushed up by the weight of that water,
+    so a part floats if it displaces more than it weighs. Beams, wings and the driver's cabin
+    float; nodes, skids, ballast and wheels (steel rims) sink. Under water every part also
+    drags (``-k * size * |v| * v``), and a spinning wheel paddles a little.
+    """
+
+    node_kg: float = 0.2
+    core_kg: float = 9.0
+    beam_kg_per_m: float = 4.0
+    wing_kg_per_m: float = 3.0
+    skid_kg_per_m: float = 1.0
+    wheel_share: float = 0.5
+    """A wheel displaces this share of its own mass."""
+    drag_k: float = 60.0
+    """Water drag per metre of part size, in N·s²/m³."""
+    paddle: float = 0.6
+    """How well a spinning wheel grips the water (0 = not at all, 1 = like the ground)."""
+    breath_s: float = 3.0
+    """How long the driver lasts with the core fully under water."""
+
+
+@dataclass(frozen=True, slots=True)
 class BallastSpec:
     cost_per_unit: int = 5
     mass_per_unit: float = 10.0
@@ -400,6 +425,7 @@ class Catalog:
     bungee: BungeeSpec = field(default_factory=BungeeSpec)
     balloon: BalloonSpec = field(default_factory=BalloonSpec)
     gyro: GyroSpec = field(default_factory=GyroSpec)
+    water: WaterSpec = field(default_factory=WaterSpec)
     joints: JointStrength = field(default_factory=JointStrength)
 
 

@@ -124,6 +124,19 @@ CAVE_SCENERY = Scenery(
     mesa=0.3,
     snowline=0.4,
 )
+RIVER_SCENERY = Scenery(
+    mountain=(142, 170, 206),
+    mountain_shadow=(118, 146, 186),
+    snow=(244, 248, 252),
+    hill_far=(136, 182, 186),
+    hill_mid=(96, 158, 128),
+    hill_near=(70, 138, 92),
+    foliage=(52, 120, 78),
+    trunk=(88, 68, 56),
+    flora=Flora.BROADLEAF,
+    mesa=0.0,
+    snowline=0.5,
+)
 BADLANDS_SCENERY = Scenery(
     mountain=(196, 160, 160),
     mountain_shadow=(170, 130, 136),
@@ -230,6 +243,16 @@ CAVE_GROUND = GroundPalette(
     (50, 46, 46),
     (134, 126, 116),
     tufts=False,
+    stones=True,
+)
+RIVER_GROUND = GroundPalette(
+    (104, 168, 78),
+    (140, 196, 96),
+    (66, 120, 58),
+    (118, 92, 66),
+    (90, 72, 56),
+    (60, 48, 42),
+    (150, 140, 120),
     stones=True,
 )
 CAVE_WALL: Color = (40, 37, 40)

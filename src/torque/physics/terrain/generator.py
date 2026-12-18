@@ -6,8 +6,9 @@ from dataclasses import dataclass
 
 from torque.config import TerrainConfig
 from torque.physics.terrain.caves import Cave
-from torque.physics.terrain.features import Feature
+from torque.physics.terrain.features import Feature, FeatureKind
 from torque.physics.terrain.noise import smoothstep, value_noise
+from torque.physics.terrain.pools import FREEBOARD_M, Pool
 from torque.physics.terrain.zones import Zone, ZonePlan
 
 
@@ -26,6 +27,7 @@ class TerrainGenerator:
         self.seed = seed
         self.config = config
         self.plan = ZonePlan(seed, config)
+        self._pools: dict[float, Pool] = {}
 
     def zone_at(self, x: float) -> Zone:
         return self.plan.zone_at(x)
@@ -82,6 +84,32 @@ class TerrainGenerator:
             for z in self.plan.zones_between(max(x0, 0.0), x1)
             if z.cave is not None and z.cave.end >= x0 and z.cave.start <= x1
         ]
+
+    def pools_between(self, x0: float, x1: float) -> list[Pool]:
+        """The water in every basin that reaches into [x0, x1]."""
+        if self.config.amplitude_scale == 0.0 or x1 <= self.config.start_pad_m:
+            return []
+        out: list[Pool] = []
+        for zone in self.plan.zones_between(max(x0, 0.0), x1):
+            for f in zone.features:
+                if f.kind is FeatureKind.POOL and f.end >= x0 and f.start <= x1:
+                    out.append(self._pool(f))
+        return out
+
+    def water_level(self, x: float) -> float | None:
+        """Height of the water surface over ``x``, or None where there is no water."""
+        feature = self.feature_at(x)
+        if feature is None or feature.kind is not FeatureKind.POOL:
+            return None
+        return self._pool(feature).level
+
+    def _pool(self, feature: Feature) -> Pool:
+        pool = self._pools.get(feature.start)
+        if pool is None:
+            bank = min(self.hill_height(feature.start), self.hill_height(feature.end))
+            pool = Pool(feature.start, feature.end, bank - FREEBOARD_M)
+            self._pools[feature.start] = pool
+        return pool
 
     def feature_at(self, x: float) -> Feature | None:
         if x <= self.config.start_pad_m:

@@ -153,13 +153,12 @@ def test_stream_chunks_are_contiguous_and_recycled() -> None:
     for left, right in itertools.pairwise(chunks):
         assert left.points[-1] == pytest.approx(right.points[0])
     first_index = chunks[0].index
-    shapes_before = len(world.space.shapes)
 
     stream.update(500.0)
     assert stream.chunks[0].index > first_index
     assert all(c.index * CFG.chunk_length_m <= 500 + CFG.generate_ahead_m for c in stream.chunks)
-    # old shapes were removed, so the count stays bounded
-    assert len(world.space.shapes) <= shapes_before * 2
+    # old shapes were removed: only the start wall and the loaded chunks' shapes remain
+    assert len(world.space.shapes) == 1 + sum(len(c.shapes) for c in stream.chunks)
 
 
 def test_terrain_shapes_are_static_and_collide() -> None:

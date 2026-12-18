@@ -117,6 +117,7 @@ class VehicleFactory:
             gravity=gravity,
             joint_response_s=self.catalog.joints.response_s,
             tyre=self.catalog.tyre,
+            water=self.catalog.water,
             thrusters=thrusters,
             hinges=hinges,
             balloons=balloons,
