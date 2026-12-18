@@ -26,6 +26,8 @@ from torque.physics.terrain import FeatureKind, TerrainStream, ZoneKind
 from torque.physics.vehicle import Vehicle, WheelPart
 
 Point = tuple[float, float]
+Squash = tuple[Point, float]
+"""Screen direction toward the ground contact and how far a tyre gives there, px."""
 HeightFn = Callable[[float], float]
 
 _GRASS_M = 0.22
@@ -698,6 +700,75 @@ def paint_spring(canvas: Canvas, a: Point, b: Point, scale: float = 1.0) -> None
         canvas.line(p, q, wire, theme.SPRING)
 
 
+def _paint_tyre(
+    canvas: Canvas, center: Point, r: float, angle: float, squash: Squash | None
+) -> None:
+    cx, cy = center
+    nx = ny = depth = 0.0
+    if squash is not None:
+        (nx, ny), depth = squash
+        depth = min(depth, r * 0.2)
+        if depth < 0.5:
+            squash = None
+    flat = r - depth if squash is not None else r * 2.0  # centre to the contact patch
+
+    def reach(c: float, s: float) -> float:
+        """How far the tyre reaches from the centre toward screen direction (c, -s)."""
+        toward = c * nx - s * ny if squash is not None else 0.0
+        return flat / toward if toward > 0.0 and flat / toward < r * 1.1 else r * 1.1
+
+    def tyre(radius: float, colour: AnyColor) -> None:
+        if squash is None or radius <= flat:
+            canvas.circle(center, radius, colour)
+            return
+        ring: list[Point] = []
+        for k in range(48):
+            a = k * math.tau / 48
+            c, s = math.cos(a), math.sin(a)
+            rr = min(radius, reach(c, s))
+            ring.append((cx + c * rr, cy - s * rr))
+        canvas.polygon(ring, colour)
+
+    # tread knobs stand slightly proud of the tyre and rotate with it; on the contact patch
+    # they press flat into the ground
+    treads = 18
+    if r >= 10:
+        knob = r * 0.07
+        for k in range(treads):
+            a = angle + k * math.tau / treads
+            c, s = math.cos(a), math.sin(a)
+            outer = min(r + knob * 0.35, reach(c, s))
+            if outer <= r * 0.9:
+                continue
+            p0 = (cx + c * r * 0.9, cy - s * r * 0.9)
+            p1 = (cx + c * outer, cy - s * outer)
+            canvas.line(p0, p1, max(2.0, r * 0.2), theme.WHEEL, round_caps=False)
+    tyre(r, theme.WHEEL)
+    # sidewall: a lighter band with grooves between the knobs
+    tyre(r * 0.86, theme.WHEEL_TREAD)
+    tyre(r * 0.76, theme.shade(theme.WHEEL, 1.05))
+    if squash is None:
+        canvas.shade_sphere(center, r, gloss=0.15, strength=0.55)
+    else:
+        # keep the lighting inside the flattened tyre
+        half = depth * 0.5
+        canvas.shade_sphere((cx - nx * half, cy - ny * half), r - half, gloss=0.15, strength=0.55)
+    if r >= 10:
+        for k in range(treads):
+            a = angle + (k + 0.5) * math.tau / treads
+            c, s = math.cos(a), math.sin(a)
+            outer = min(r * 0.97, reach(c, s))
+            if outer <= r * 0.88:
+                continue
+            canvas.line(
+                (cx + c * r * 0.86, cy - s * r * 0.86),
+                (cx + c * outer, cy - s * outer),
+                max(1.0, r * 0.03),
+                theme.shade(theme.WHEEL, 0.7),
+                round_caps=False,
+            )
+
+
 def paint_wheel(
     canvas: Canvas,
     center: Point,
@@ -706,42 +777,14 @@ def paint_wheel(
     *,
     driven: bool,
     hub: bool = True,
-    axle: Point | None = None,
+    squash: Squash | None = None,
 ) -> None:
-    """A tyre around ``center``; the rim, spokes and hub sit on ``axle`` (default the same
-    point), so a loaded tyre shows the rim riding low in it."""
+    """A wheel around ``center``. ``squash`` flattens the tyre where it meets the ground:
+    the unit direction (screen space) toward the contact and how deep the tyre gives, px."""
     r = max(4.0, radius_px)
     cx, cy = center
-    # tread knobs stand slightly proud of the tyre and rotate with it
-    treads = 18
-    if r >= 10:
-        knob = r * 0.07
-        for k in range(treads):
-            a = angle + k * math.tau / treads
-            c, s = math.cos(a), math.sin(a)
-            p0 = (cx + c * r * 0.9, cy - s * r * 0.9)
-            p1 = (cx + c * (r + knob * 0.35), cy - s * (r + knob * 0.35))
-            canvas.line(p0, p1, max(2.0, r * 0.2), theme.WHEEL, round_caps=False)
-    canvas.circle(center, r, theme.WHEEL)
-    # sidewall: a lighter band with grooves between the knobs
-    canvas.circle(center, r * 0.86, theme.WHEEL_TREAD)
-    canvas.circle(center, r * 0.76, theme.shade(theme.WHEEL, 1.05))
-    canvas.shade_sphere(center, r, gloss=0.15, strength=0.55)
-    if r >= 10:
-        for k in range(treads):
-            a = angle + (k + 0.5) * math.tau / treads
-            c, s = math.cos(a), math.sin(a)
-            canvas.line(
-                (cx + c * r * 0.86, cy - s * r * 0.86),
-                (cx + c * r * 0.97, cy - s * r * 0.97),
-                max(1.0, r * 0.03),
-                theme.shade(theme.WHEEL, 0.7),
-                round_caps=False,
-            )
+    _paint_tyre(canvas, center, r, angle, squash)
     rim_r = r * 0.62
-    if axle is not None:
-        center = axle
-        cx, cy = axle
     canvas.circle(
         center,
         rim_r,
@@ -774,9 +817,33 @@ def paint_wheel(
 
 
 def _axle_position(vehicle: Vehicle, wheel: WheelPart) -> Point:
-    """Where the rim is drawn: on its node while attached (the tyre gives between them)."""
+    """Where a wheel is drawn: fixed on its node while attached. The physics lets the tyre
+    give between them; that shows only as the tyre flattening on the ground."""
     body = wheel.body if wheel.detached else vehicle.nodes[wheel.node_id].body
     return (body.position.x, body.position.y)
+
+
+def _tyre_squash(camera: Camera, vehicle: Vehicle, wheel: WheelPart) -> Squash | None:
+    """How far a wheel drawn on its node presses past the ground its tyre rests on, measured
+    along the contact normal so the patch lies flat on the ground."""
+    if wheel.detached:
+        return None
+    normals: list[tuple[float, float]] = []
+    wheel.body.each_arbiter(lambda arbiter: normals.append(tuple(arbiter.contact_point_set.normal)))
+    if not normals:
+        return None
+    gx = sum(n[0] for n in normals)
+    gy = sum(n[1] for n in normals)
+    length = math.hypot(gx, gy)
+    if length < 1e-9:
+        return None
+    gx, gy = gx / length, gy / length  # world, from the wheel toward the ground
+    node = vehicle.nodes[wheel.node_id].body.position
+    offset = node - wheel.body.position
+    depth = camera.scale(offset.x * gx + offset.y * gy)
+    if depth <= 0.0:
+        return None
+    return (gx, -gy), depth
 
 
 def paint_hub(
@@ -1407,16 +1474,15 @@ def draw_vehicle(
             _draw_contact_shadow(canvas, camera, x=p.x, y_bottom=p.y - r, half_w=r, height=height)
 
     for wheel in vehicle.wheels.values():
-        wp = wheel.body.position
         ax, ay = _axle_position(vehicle, wheel)
         paint_wheel(
             canvas,
-            camera.world_to_screen(wp.x, wp.y),
+            camera.world_to_screen(ax, ay),
             camera.scale(wheel.shape.radius),
             wheel.body.angle,
             driven=wheel.motor is not None,
             hub=False,
-            axle=camera.world_to_screen(ax, ay),
+            squash=_tyre_squash(camera, vehicle, wheel),
         )
 
     for kind in _LINK_ORDER:
