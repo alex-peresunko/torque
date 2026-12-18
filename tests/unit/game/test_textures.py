@@ -9,7 +9,7 @@ import pytest
 from torque.game.render import textures
 from torque.game.render.canvas import SurfaceCanvas
 
-ALL = [textures.soil, textures.grass, textures.grit, textures.rock, textures.crag, textures.haze]
+ALL = list(textures.ALL)
 
 
 @pytest.mark.parametrize("make", ALL)

@@ -129,3 +129,7 @@ def crag() -> pygame.Surface:
 def haze() -> pygame.Surface:
     """Soft variation for distant hills, faint enough to read as far away."""
     return _to_surface(0.6 * _noise(51, 3.0) + 0.4 * _noise(52, 1.4), 6.0)
+
+
+ALL = (soil, grass, grit, rock, crag, haze)
+"""Every detail texture, so a renderer can prepare them all before the first frame."""

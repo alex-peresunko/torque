@@ -24,7 +24,7 @@ import moderngl
 import numpy as np
 import pygame
 
-from torque.game.render import prims
+from torque.game.render import prims, textures
 from torque.game.render.canvas import Anchor, AnyColor, Canvas, Frozen, Point, RectLike, anchored
 from torque.game.render.gl.geometry import is_convex, triangle_indices
 from torque.game.render.gl.post import PostProcess
@@ -260,6 +260,10 @@ class GLCanvas(Canvas):
         self._size = size
         self._scale = scale
         self.main = self._new_target(size)
+        if effects:
+            # build and upload every detail texture now, not when a zone first needs one
+            for make in textures.ALL:
+                self.store.pattern(make())
 
     # ---- frame ---------------------------------------------------------------------------
 
