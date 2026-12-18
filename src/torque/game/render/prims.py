@@ -283,7 +283,7 @@ def vertical_gradient(
     return pygame.transform.scale(strip, (w, h))
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=96)
 def radial_glow(radius: int, color: theme.Color, alpha: int) -> pygame.Surface:
     """Soft round glow fading to transparent at ``radius``."""
     size = radius * 2

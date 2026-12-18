@@ -35,6 +35,8 @@ HILL_FAR: Color = (156, 186, 208)
 HILL_MID: Color = (122, 164, 164)
 HILL_NEAR: Color = (94, 142, 118)
 
+DUST_LIGHT: Color = (236, 222, 196)
+"""Sunlit, dry dust that wheel-thrown soil is lightened toward."""
 HAZE: Color = (214, 226, 228)
 """Aerial-perspective haze that far scenery fades into near the horizon."""
 CLOUD_LIGHT: Color = (250, 248, 242)

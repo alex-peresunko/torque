@@ -110,6 +110,11 @@ def _palette_at(terrain: TerrainStream, x: float) -> theme.GroundPalette:
     return _blended(zone.kind, zone.kind, 0)
 
 
+def dust_color(terrain: TerrainStream, x: float) -> theme.Color:
+    """Colour of the dust the wheels raise at ``x``: the zone's topsoil, sun-bleached."""
+    return theme.lerp_color(_palette_at(terrain, x).top, theme.DUST_LIGHT, 0.45)
+
+
 def draw_terrain(canvas: Canvas, camera: Camera, terrain: TerrainStream) -> None:
     """Visible ground: far canyon wall, zone-coloured strata and cap, then the rocks."""
     x0, x1 = camera.visible_x_range(margin_m=2.0)

@@ -17,7 +17,9 @@ from torque.game.render.draw import (
     draw_terrain,
     draw_vehicle,
     draw_zone_signs,
+    dust_color,
 )
+from torque.game.render.dust import Dust
 from torque.game.render.hud import (
     Rival,
     draw_hud,
@@ -102,6 +104,7 @@ class RunScene(Scene):
             except InvalidDesignError:
                 self.ghost = None  # their vehicle is not valid in this version: race the number
         self.stepper = FixedStepper(cfg.physics.dt, cfg.physics.max_substeps)
+        self.dust = Dust(self.seed)
         self.poses = PoseHistory(self.session.world.space)
         self.ghost_poses = (
             PoseHistory(self.ghost.session.world.space) if self.ghost is not None else None
@@ -170,6 +173,13 @@ class RunScene(Scene):
             if self.ghost is not None and not self.session.is_over:
                 self.ghost.step()
 
+        terrain = self.session.terrain
+        self.dust.update(
+            dt * speed,
+            self.session.vehicle,
+            terrain.generator.height,
+            lambda x: dust_color(terrain, x),
+        )
         x, y = self.poses.position(self.session.vehicle.core.body, self.stepper.alpha)
         # the camera eases over simulated time, so it keeps up when fast-forwarding
         self.camera.follow(
@@ -244,6 +254,7 @@ class RunScene(Scene):
         if self.ghost is not None and self.ghost_poses is not None:
             with self.ghost_poses.blended(self.stepper.alpha):
                 self._draw_ghost(canvas)
+        self.dust.draw(canvas, self.camera)
         with self.poses.blended(self.stepper.alpha):
             draw_vehicle(canvas, self.camera, self.session.vehicle, terrain.generator.height)
         canvas.post_process(sun_position(canvas.get_size()))
