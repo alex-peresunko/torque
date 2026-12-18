@@ -5,7 +5,7 @@
 - Layering is strict (ADR 0002): `domain` imports nothing internal; `physics` imports only `domain` and `config`; only `game/` and `app.py` may import pygame, moderngl, mapbox-earcut or numpy.
 - Physics is SI and y-up. Pixels exist only in `game/render/camera.py`.
 - Part numbers live in `docs/parts.md` and `src/torque/domain/parts.py`; keep them in sync.
-- Git: commit directly to `main` after each logical block; no branches.
+- Git: start every new feature on its own branch off `main`, and commit there after each logical block. Merge into `main` (fast-forward) and push only when the user asks.
 - Headless tests: set `SDL_VIDEODRIVER=dummy` if a test touches pygame.
 - Painters draw through `Canvas` (ADR 0008), never on a `pygame.Surface` directly. `GLCanvas` is the game's renderer; `SurfaceCanvas` serves tests, CI and `--software`.
 - Must work on Windows, macOS and Linux; CI runs the tests on all three.
