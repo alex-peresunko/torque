@@ -8,7 +8,7 @@ from torque import __version__
 from torque.domain.design import VehicleDesign
 from torque.domain.sharing import Challenge, encode_challenge
 from torque.game.audio.run_sounds import RunSounds
-from torque.game.render.backdrop import Backdrop, scenery_at
+from torque.game.render.backdrop import Backdrop, scenery_at, sun_position
 from torque.game.render.camera import Camera
 from torque.game.render.canvas import Canvas, Frozen
 from torque.game.render.draw import (
@@ -246,6 +246,7 @@ class RunScene(Scene):
                 self._draw_ghost(canvas)
         with self.poses.blended(self.stepper.alpha):
             draw_vehicle(canvas, self.camera, self.session.vehicle, terrain.generator.height)
+        canvas.post_process(sun_position(canvas.get_size()))
         canvas.vignette()
 
     def _draw_ghost(self, canvas: Canvas) -> None:

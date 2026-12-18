@@ -44,3 +44,20 @@ gives multisampling, float positions and shaders for gradients, glows and blur.
   and Windows through `SurfaceCanvas`.
 - OpenGL is deprecated on macOS but still shipped (4.1); the software fallback covers its
   removal.
+
+## Addendum (2026-12-18): textures and post-processing
+
+The GPU canvas now goes beyond the software one, on purpose:
+
+- **Detail textures.** `Canvas.pattern` fills a polygon with a colour scaled by a repeating
+  grey texture (`render/textures.py`: soil, grass, grit, rock, haze), anchored to the world
+  so it scrolls with the ground. The textures are generated procedurally at start-up
+  (noise built in Fourier space, which tiles seamlessly) and average mid-grey, so a fill
+  keeps its colour on average and only gains detail. On the GPU they share one array
+  texture, so they never split a batch.
+- **Post-processing.** `Canvas.post_process(sun)` runs once a frame after the world and
+  before the HUD: bloom from the brightest parts, light shafts from the sun, a gentle
+  filmic contrast curve, a little extra saturation and warm highlights over cool shadows.
+- **`SurfaceCanvas` draws patterns as their flat colour and skips post-processing.** It
+  stays fast and simple for tests, CI and `--software`. `GLCanvas(effects=False)` does
+  the same, so the golden tests still check that both canvases draw the same shapes.

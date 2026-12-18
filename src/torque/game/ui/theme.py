@@ -28,8 +28,8 @@ SKY_STOPS: tuple[tuple[float, Color], ...] = (
 SKY_TOP: Color = SKY_STOPS[0][1]
 SKY_BOTTOM: Color = SKY_STOPS[-1][1]
 SUN: Color = (255, 236, 196)
-CLOUD: Color = (250, 252, 255)
-CLOUD_SHADE: Color = (222, 232, 244)
+CLOUD: Color = (238, 242, 248)
+CLOUD_SHADE: Color = (204, 216, 232)
 
 HILL_FAR: Color = (156, 186, 208)
 HILL_MID: Color = (122, 164, 164)
@@ -37,7 +37,7 @@ HILL_NEAR: Color = (94, 142, 118)
 
 HAZE: Color = (214, 226, 228)
 """Aerial-perspective haze that far scenery fades into near the horizon."""
-CLOUD_LIGHT: Color = (255, 255, 255)
+CLOUD_LIGHT: Color = (250, 248, 242)
 CLOUD_STREAK: Color = (236, 242, 250)
 
 

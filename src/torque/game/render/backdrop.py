@@ -29,6 +29,13 @@ from torque.physics.terrain import TerrainGenerator, ZoneKind
 _STEP_PX = 8
 _SUN_AT = (0.8, 0.2)
 """Sun position as a fraction of the screen size."""
+
+
+def sun_position(size: tuple[int, int]) -> tuple[float, float]:
+    """Where the sun is drawn on a ``size`` screen, logical px."""
+    return size[0] * _SUN_AT[0], size[1] * _SUN_AT[1]
+
+
 _PEAK_PX = 520.0
 """Distance between the main mountain peaks."""
 _MOUNTAIN_K = math.pi / _PEAK_PX

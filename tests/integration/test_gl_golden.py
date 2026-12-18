@@ -1,4 +1,5 @@
-"""The GPU and software canvases draw the same scenes. Skipped without OpenGL 3.3."""
+"""The GPU and software canvases draw the same scenes (the GPU's detail textures and
+post-processing switched off). Skipped without OpenGL 3.3."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -34,7 +35,7 @@ def gl() -> Iterator[GLCanvas]:
         ctx = moderngl.create_standalone_context(require=330)
     except Exception as exc:
         pytest.skip(f"no OpenGL 3.3 context: {exc}")
-    yield GLCanvas(ctx, (1280, 720), 2.0)
+    yield GLCanvas(ctx, (1280, 720), 2.0, effects=False)
     ctx.release()
 
 

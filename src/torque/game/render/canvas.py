@@ -113,6 +113,24 @@ class Canvas(ABC):
         """Filled simple polygon (convex or not)."""
 
     @abstractmethod
+    def pattern(
+        self,
+        points: Sequence[Point],
+        texture: pygame.Surface,
+        color: AnyColor,
+        *,
+        origin: Point,
+        tile: float,
+    ) -> None:
+        """Filled polygon, ``color`` modulated by a repeating grey detail ``texture``.
+
+        Each texel scales the colour by ``2 * grey / 255`` (so 128 leaves it unchanged);
+        one repeat spans ``tile`` logical pixels and has a corner at ``origin``, which lets
+        the detail stay fixed to the world as it scrolls. The software canvas draws the
+        plain colour: detail textures are a GPU feature (ADR 0008).
+        """
+
+    @abstractmethod
     def line(
         self, a: Point, b: Point, width: float, color: AnyColor, *, round_caps: bool = True
     ) -> None:
@@ -232,6 +250,12 @@ class Canvas(ABC):
     # ---- state ---------------------------------------------------------------------------
 
     @abstractmethod
+    def post_process(self, sun: Point) -> None:
+        """Finish the world drawn so far like a camera would see it: bloom around bright
+        areas, light shafts from ``sun`` and a gentle colour grade. Call it once a frame on
+        the main canvas, before the HUD. A GPU effect; the software canvas skips it."""
+
+    @abstractmethod
     def set_clip(self, rect: pygame.Rect | None) -> None: ...
 
     @abstractmethod
@@ -299,6 +323,17 @@ class SurfaceCanvas(Canvas):
         prims.ring(self.surface, center, radius, color)
 
     def polygon(self, points: Sequence[Point], color: AnyColor) -> None:
+        prims.polygon(self.surface, points, color)
+
+    def pattern(
+        self,
+        points: Sequence[Point],
+        texture: pygame.Surface,
+        color: AnyColor,
+        *,
+        origin: Point,
+        tile: float,
+    ) -> None:
         prims.polygon(self.surface, points, color)
 
     def line(
@@ -401,6 +436,9 @@ class SurfaceCanvas(Canvas):
         setattr(rect, anchor, (round(pos[0]), round(pos[1])))
         self.surface.blit(image, rect)
         return rect
+
+    def post_process(self, sun: Point) -> None:
+        """Software frames are left as drawn."""
 
     def set_clip(self, rect: pygame.Rect | None) -> None:
         self.surface.set_clip(rect)

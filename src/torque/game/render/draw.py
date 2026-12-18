@@ -15,10 +15,10 @@ import pygame
 
 from torque.domain.design import LinkKind, VehicleDesign, WheelKind, wheel_radius
 from torque.domain.parts import DEFAULT_CATALOG, Catalog
-from torque.game.render import prims
+from torque.game.render import prims, textures
 from torque.game.render.backdrop import hash01
 from torque.game.render.camera import Camera
-from torque.game.render.canvas import Canvas
+from torque.game.render.canvas import AnyColor, Canvas
 from torque.game.ui import theme
 from torque.game.ui.widgets import draw_pill, draw_text
 from torque.physics.pickups import FuelBoxes
@@ -30,6 +30,26 @@ HeightFn = Callable[[float], float]
 
 _GRASS_M = 0.22
 _DECOR_CELL_M = 0.9
+
+_SOIL_TILE_M = 6.0
+_CAP_TILE_M = 2.5
+_ROCK_TILE_M = 4.0
+"""World size of one repeat of the soil, surface and rock detail textures."""
+
+
+def _textured(
+    canvas: Canvas,
+    camera: Camera,
+    points: Sequence[Point],
+    texture: pygame.Surface,
+    color: AnyColor,
+    *,
+    tile_m: float,
+) -> None:
+    """``points`` filled with ``color`` and world-fixed ``texture`` detail."""
+    canvas.pattern(
+        points, texture, color, origin=camera.world_to_screen(0.0, 0.0), tile=camera.scale(tile_m)
+    )
 
 
 # ---- ground ---------------------------------------------------------------------------------
@@ -133,7 +153,8 @@ def _draw_far_wall(
     bottom = canvas.get_height() + 10
     line = [camera.world_to_screen(x, max(y, h)) for (x, y), h in zip(ground, hills, strict=True)]
     color = theme.shade(theme.lerp_color(palette.mid, palette.deep, 0.5), 0.72)
-    canvas.polygon([(line[0][0], bottom), *line, (line[-1][0], bottom)], color)
+    wall = [(line[0][0], bottom), *line, (line[-1][0], bottom)]
+    _textured(canvas, camera, wall, textures.soil(), color, tile_m=_SOIL_TILE_M)
 
 
 def draw_ground(
@@ -165,7 +186,8 @@ def draw_ground(
     for k, (color, line) in enumerate(layers):
         if min(p[1] for p in line) > bottom:
             continue
-        canvas.polygon([(line[0][0], bottom), *line, (line[-1][0], bottom)], color)
+        layer = [(line[0][0], bottom), *line, (line[-1][0], bottom)]
+        _textured(canvas, camera, layer, textures.soil(), color, tile_m=_SOIL_TILE_M)
         if k:  # a lighter sediment seam along the top of each deeper stratum
             canvas.polyline(line, seam, theme.shade(color, 1.1))
 
@@ -180,9 +202,11 @@ def draw_ground(
     drop = max(3.0, camera.scale(0.16))
     shade = [(x, y + drop) for x, y in under]
     canvas.polygon([*under, *reversed(shade)], (*theme.shade(palette.top, 0.5), 60))
-    canvas.polygon([*top, *reversed(under)], palette.cap_dark)
+    surface = textures.grass() if grassy else textures.grit()
+    cap = [*top, *reversed(under)]
+    _textured(canvas, camera, cap, surface, palette.cap_dark, tile_m=_CAP_TILE_M)
     inner = [camera.world_to_screen(x, y - d * 0.78) for x, y, d in _cap_edge(points, grassy)]
-    canvas.polygon([*top, *reversed(inner)], palette.cap)
+    _textured(canvas, camera, [*top, *reversed(inner)], surface, palette.cap, tile_m=_CAP_TILE_M)
     canvas.polyline(top, max(2.0, camera.scale(0.05)), palette.cap_light)
     x0, x1 = points[0][0], points[-1][0]
     if palette.stones:
@@ -263,7 +287,10 @@ def _draw_rock(
     base_l = camera.world_to_screen(left, hill(left))
     base_r = camera.world_to_screen(right, hill(right))
     color = theme.shade(theme.ROCK, 0.85 + 0.25 * hash01(round(left * 100), salt))
-    canvas.polygon([*top, base_r, base_l], theme.shade(color, 0.6))
+    stone = textures.rock()
+    _textured(
+        canvas, camera, [*top, base_r, base_l], stone, theme.shade(color, 0.6), tile_m=_ROCK_TILE_M
+    )
     peak = min(top, key=lambda p: p[1])
     core = (
         (base_l[0] + base_r[0]) / 2 * 0.6 + peak[0] * 0.4,
@@ -274,9 +301,10 @@ def _draw_rock(
         length = math.hypot(dx, dy) or 1.0
         nx, ny = -dy / length, dx / length  # outward normal of a left-to-right outline
         light = max(0.0, nx * _LIGHT[0] + ny * _LIGHT[1])
-        canvas.polygon([a, b, core], theme.shade(color, 0.66 + 0.62 * light))
+        facet = theme.shade(color, 0.66 + 0.62 * light)
+        _textured(canvas, camera, [a, b, core], stone, facet, tile_m=_ROCK_TILE_M)
     lower = [base_l, core, base_r]
-    canvas.polygon(lower, theme.shade(color, 0.62))
+    _textured(canvas, camera, lower, stone, theme.shade(color, 0.62), tile_m=_ROCK_TILE_M)
     canvas.polyline(top, max(1.0, camera.scale(0.015)), theme.shade(color, 0.66))
 
 

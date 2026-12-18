@@ -27,12 +27,13 @@ import pygame
 from torque.game.render import prims
 from torque.game.render.canvas import Anchor, AnyColor, Canvas, Frozen, Point, RectLike, anchored
 from torque.game.render.gl.geometry import is_convex, triangle_indices
+from torque.game.render.gl.post import PostProcess
 from torque.game.render.gl.textures import Region, TextureStore
 from torque.game.ui import theme
 
 SAMPLES = 4
 _FLOATS = 14  # pos 2, uv 2, colour 4, local 2, shape 4
-_PLAIN, _DISC, _SEGMENT, _ELLIPSE, _RBOX, _RBORDER, _GLOW, _VIGNETTE = range(8)
+_PLAIN, _DISC, _SEGMENT, _ELLIPSE, _RBOX, _RBORDER, _GLOW, _VIGNETTE, _DETAIL = range(9)
 
 _VERTEX = """
 #version 330
@@ -59,6 +60,7 @@ void main() {
 _FRAGMENT = """
 #version 330
 uniform sampler2D u_tex;
+uniform sampler2DArray u_patterns;
 in vec2 v_uv;
 in vec4 v_color;
 in vec2 v_local;
@@ -108,6 +110,11 @@ void main() {
     } else if (mode == 7) {  // vignette, local in [-1, 1]
         float d = length(v_local) / sqrt(2.0);
         a = pow(max(0.0, (d - 0.45) / 0.55), 1.6);
+    } else if (mode == 8) {  // colour scaled by a repeating grey detail texture
+        vec3 detail = texture(u_patterns, vec3(v_uv, v_shape.y)).rgb;
+        vec3 lit = min(v_color.rgb * detail * 2.0, vec3(1.0));
+        f_color = vec4(lit * v_color.a, v_color.a);
+        return;
     }
     f_color = tex * vec4(v_color.rgb * v_color.a, v_color.a) * a;
 }
@@ -185,8 +192,13 @@ class _FrozenTexture(Frozen):
 class GLCanvas(Canvas):
     """Draws with OpenGL into an offscreen multisampled frame; :meth:`present` shows it."""
 
-    def __init__(self, ctx: moderngl.Context, size: tuple[int, int], scale: float) -> None:
+    def __init__(
+        self, ctx: moderngl.Context, size: tuple[int, int], scale: float, *, effects: bool = True
+    ) -> None:
+        """``effects=False`` draws detail textures as flat colour and skips post-processing,
+        as the software canvas does (to compare the two)."""
         self.ctx = ctx
+        self.effects = effects
         self.program = ctx.program(vertex_shader=_VERTEX, fragment_shader=_FRAGMENT)
         self.blur_program = ctx.program(vertex_shader=_BLUR_VERTEX, fragment_shader=_BLUR_FRAGMENT)
         self.vbo = ctx.buffer(reserve=1 << 20, dynamic=True)
@@ -198,6 +210,9 @@ class GLCanvas(Canvas):
         self.blur_vao = ctx.vertex_array(self.blur_program, [(quad, "2f", "in_pos")])
         self.copy_program = ctx.program(vertex_shader=_BLUR_VERTEX, fragment_shader=_COPY_FRAGMENT)
         self.copy_vao = ctx.vertex_array(self.copy_program, [(quad, "2f", "in_pos")])
+        self.program["u_tex"] = 0
+        self.program["u_patterns"] = 1
+        self.post = PostProcess(ctx, quad)
         self.store = TextureStore(ctx, before_reset=self._flush)
         self._data = array("f")
         self._texture: moderngl.Texture = self.store.atlas.texture
@@ -213,6 +228,7 @@ class GLCanvas(Canvas):
         if (size, scale) == (self._size, self._scale):
             return
         self.main.release()
+        self.post.release()
         for targets in self._pool.values():
             for t in targets:
                 t.release()
@@ -227,6 +243,16 @@ class GLCanvas(Canvas):
         self.ctx.enable_only(moderngl.BLEND)
         self.ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
         self.main.msaa.clear(0.0, 0.0, 0.0, 1.0)
+
+    def post_process(self, sun: Point) -> None:
+        if not self.effects or len(self._stack) != 1:
+            return  # only the whole frame is finished, never a group
+        self._flush()
+        main = self.main
+        self.ctx.copy_framebuffer(main.resolved, main.msaa)
+        w, h = main.size
+        self.post.apply(main.texture, main.msaa, (sun[0] / w, 1.0 - sun[1] / h))
+        self._bind(main)
 
     def present_to_screen(self, screen: moderngl.Framebuffer, size: tuple[int, int]) -> None:
         """Resolve the frame and draw it over ``screen``, the window's ``size`` px framebuffer."""
@@ -302,6 +328,38 @@ class GLCanvas(Canvas):
         block = np.empty((len(indices), _FLOATS), dtype=np.float32)
         block[:, 0:2] = corners[indices]
         block[:, 2:] = tail
+        self._data.frombytes(block.tobytes())
+
+    def pattern(
+        self,
+        points: Sequence[Point],
+        texture: pygame.Surface,
+        color: AnyColor,
+        *,
+        origin: Point,
+        tile: float,
+    ) -> None:
+        if not self.effects:
+            self.polygon(points, color)
+            return
+        if len(points) < 3:
+            return
+        corners = np.asarray(points, dtype=np.float64)
+        indices = triangle_indices(corners)
+        if len(indices) == 0:
+            return
+        layer = self.store.pattern(texture)
+        # keep texture coordinates small (precise) however far the world has scrolled
+        ox = origin[0] % tile
+        oy = origin[1] % tile
+        block = np.zeros((len(indices), _FLOATS), dtype=np.float32)
+        pos = corners[indices]
+        block[:, 0:2] = pos
+        block[:, 2] = (pos[:, 0] - ox) / tile
+        block[:, 3] = (pos[:, 1] - oy) / tile
+        block[:, 4:8] = _rgba(color)
+        block[:, 10] = _DETAIL
+        block[:, 11] = layer
         self._data.frombytes(block.tobytes())
 
     def line(
@@ -599,6 +657,7 @@ class GLCanvas(Canvas):
         self.vbo.orphan(max(nbytes, self.vbo.size))
         self.vbo.write(data)
         self._texture.use(0)
+        self.store.patterns.use(1)
         self.vao.render(moderngl.TRIANGLES, vertices=len(data) // _FLOATS)
         del data[:]
 

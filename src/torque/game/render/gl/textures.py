@@ -38,6 +38,11 @@ class Region:
     v1: float
 
 
+PATTERN_SIZE = 512
+PATTERN_LAYERS = 8
+"""Detail textures (Canvas.pattern) share one array texture, so they never break a batch."""
+
+
 def premultiplied(surface: pygame.Surface) -> bytes:
     """RGBA bytes of ``surface``, top row first, with colour multiplied by alpha."""
     if not surface.get_flags() & pygame.SRCALPHA:
@@ -105,6 +110,13 @@ class TextureStore:
         self._own: weakref.WeakKeyDictionary[pygame.Surface, moderngl.Texture] = (
             weakref.WeakKeyDictionary()
         )
+        self.patterns = ctx.texture_array((PATTERN_SIZE, PATTERN_SIZE, PATTERN_LAYERS), 4)
+        self.patterns.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+        self.patterns.repeat_x = self.patterns.repeat_y = True
+        self.patterns.anisotropy = 8.0
+        self.patterns.build_mipmaps()  # complete (if empty) from the start
+        # detail textures live as long as the canvas (a handful, built once)
+        self._pattern_layers: dict[pygame.Surface, int] = {}
         self._texts: dict[tuple[int, str], tuple[Region, int, int]] = {}
         self._layouts: dict[tuple[int, str], list[int]] = {}
         self._released: list[moderngl.Texture] = []
@@ -130,6 +142,22 @@ class TextureStore:
             region = Region(self.atlas.texture, *self._pack(data, w, h))
         self._images[surface] = region
         return region
+
+    def pattern(self, surface: pygame.Surface) -> int:
+        """Layer of :attr:`patterns` holding the opaque detail ``surface``, uploaded once."""
+        layer = self._pattern_layers.get(surface)
+        if layer is not None:
+            return layer
+        square = surface
+        if square.get_size() != (PATTERN_SIZE, PATTERN_SIZE):
+            square = pygame.transform.smoothscale(surface, (PATTERN_SIZE, PATTERN_SIZE))
+        layer = len(self._pattern_layers)
+        assert layer < PATTERN_LAYERS, "too many detail textures"
+        data = pygame.image.tobytes(square, "RGBA")
+        self.patterns.write(data, viewport=(0, 0, layer, PATTERN_SIZE, PATTERN_SIZE, 1))
+        self.patterns.build_mipmaps()
+        self._pattern_layers[surface] = layer
+        return layer
 
     def glyph(self, font: pygame.font.Font, char: str) -> tuple[Region, int, int]:
         """One character rendered white in ``font`` (tinted when drawn), with its size.

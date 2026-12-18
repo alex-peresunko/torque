@@ -2,9 +2,11 @@
 
 from collections.abc import Iterator
 
+import numpy as np
 import pygame
 import pytest
 
+from torque.game.render import textures
 from torque.game.render.canvas import SurfaceCanvas
 from torque.game.ui import theme
 
@@ -101,3 +103,48 @@ def test_the_atlas_starts_over_when_full(canvas: GLCanvas) -> None:
     assert canvas.store.atlas.generation > generation
     canvas.image(sprites[-1], (50, 50), size=(20, 20))
     assert _close(_px(canvas, 60, 60), (119, 136, 128))
+
+
+def _region(c: GLCanvas, rect: pygame.Rect) -> np.ndarray:
+    k = int(c.scale)
+    image = c.read_pixels().subsurface(pygame.Rect(rect.x * k, rect.y * k, rect.w * k, rect.h * k))
+    return np.frombuffer(pygame.image.tobytes(image, "RGB"), np.uint8).reshape(-1, 3)
+
+
+def test_a_detail_texture_varies_the_colour_around_itself(canvas: GLCanvas) -> None:
+    canvas.fill_rect(pygame.Rect(0, 0, *SIZE), (0, 0, 0))
+    box = [(20.0, 20.0), (180.0, 20.0), (180.0, 100.0), (20.0, 100.0)]
+    canvas.pattern(box, textures.soil(), (120, 90, 60), origin=(0, 0), tile=60)
+    inside = _region(canvas, pygame.Rect(30, 30, 140, 60))
+    mean = inside.mean(axis=0)
+    assert all(abs(m - c) < 8 for m, c in zip(mean, (120, 90, 60), strict=True))
+    assert inside[:, 0].std() > 4  # detail, not a flat fill
+    assert _px(canvas, 10, 10) == (0, 0, 0)  # nothing outside the shape
+
+
+def test_a_detail_texture_moves_with_its_origin(canvas: GLCanvas) -> None:
+    box = [(0.0, 0.0), (200.0, 0.0), (200.0, 120.0), (0.0, 120.0)]
+    canvas.pattern(box, textures.rock(), (150, 150, 150), origin=(0, 0), tile=80)
+    before = _region(canvas, pygame.Rect(40, 40, 20, 20))
+    canvas.pattern(box, textures.rock(), (150, 150, 150), origin=(10, 0), tile=80)
+    after = _region(canvas, pygame.Rect(50, 40, 20, 20))
+    assert abs(before.astype(int) - after.astype(int)).mean() < 3
+
+
+def test_post_processing_lights_the_sky_around_the_sun(canvas: GLCanvas) -> None:
+    canvas.fill_rect(pygame.Rect(0, 0, *SIZE), (70, 110, 170))
+    canvas.fill_rect(pygame.Rect(0, 90, 200, 30), (20, 20, 20))
+    canvas.circle((150, 30), 8, (255, 252, 236))
+    beside, far = _px(canvas, 150, 46), _px(canvas, 20, 60)
+    canvas.post_process((150, 30))
+    assert sum(_px(canvas, 150, 46)) > sum(beside) + 15  # glow and shafts
+    assert _close(_px(canvas, 20, 60), far, tol=20)  # far from it: only graded
+    assert sum(_px(canvas, 100, 110)) < 80  # shadows stay dark
+
+
+def test_effects_can_be_switched_off(canvas: GLCanvas) -> None:
+    canvas.effects = False
+    box = [(0.0, 0.0), (200.0, 0.0), (200.0, 120.0), (0.0, 120.0)]
+    canvas.pattern(box, textures.soil(), (120, 90, 60), origin=(0, 0), tile=60)
+    canvas.post_process((150, 30))
+    assert _region(canvas, pygame.Rect(10, 10, 180, 100)).std(axis=0).max() < 1
