@@ -16,6 +16,7 @@ from torque.domain.parts import DEFAULT_CATALOG, Catalog
 from torque.domain.validation import has_errors, validate
 from torque.physics.birds import Birds, Peck
 from torque.physics.factory import VehicleFactory
+from torque.physics.obstacles import Clatter, Obstacles
 from torque.physics.pickups import FuelBox, FuelBoxes
 from torque.physics.storms import Storms, Strike
 from torque.physics.terrain import TerrainGenerator, TerrainStream
@@ -39,6 +40,7 @@ class ThrottleMode(StrEnum):
 class EndReason(StrEnum):
     CORE_HIT_GROUND = "core_hit_ground"
     CORE_HIT_ROOF = "core_hit_roof"
+    CORE_HIT_OBSTACLE = "core_hit_obstacle"
     STUCK = "stuck"
     OUT_OF_ENERGY = "out_of_energy"
     FELL_APART = "fell_apart"
@@ -52,12 +54,17 @@ class EndReason(StrEnum):
     @property
     def is_crash(self) -> bool:
         """The driver hit the terrain."""
-        return self in (EndReason.CORE_HIT_GROUND, EndReason.CORE_HIT_ROOF)
+        return self in (
+            EndReason.CORE_HIT_GROUND,
+            EndReason.CORE_HIT_ROOF,
+            EndReason.CORE_HIT_OBSTACLE,
+        )
 
 
 _DESCRIPTIONS = {
     EndReason.CORE_HIT_GROUND: "The driver hit the ground.",
     EndReason.CORE_HIT_ROOF: "The driver hit the cave roof.",
+    EndReason.CORE_HIT_OBSTACLE: "The driver was hit by an obstacle.",
     EndReason.STUCK: "Stuck: no forward progress.",
     EndReason.OUT_OF_ENERGY: "Out of energy.",
     EndReason.FELL_APART: "The vehicle fell apart.",
@@ -119,13 +126,7 @@ class RunSession:
         self.terrain = TerrainStream(TerrainGenerator(seed, config.terrain), self.world.space)
         self.terrain.update(0.0)
         self.fuel = FuelBoxes(self.terrain.generator, config.rules)
-        self.wind = Wind(seed, self.terrain.generator.plan)
-        self.storms = Storms(self.terrain.generator)
-        self.strikes: list[Strike] = []
-        self.birds = Birds(self.terrain.generator)
-        self.pecks: list[Peck] = []
-        """Balloons burst by birds since the last :meth:`take_pecks`."""
-        """Lightning strikes since the last :meth:`take_strikes`."""
+        self._set_hazards()
         self.vehicle: Vehicle = VehicleFactory(catalog).build(
             design,
             self.world.space,
@@ -134,12 +135,7 @@ class RunSession:
             rolling_resistance=config.physics.rolling_resistance,
             gravity=config.physics.gravity,
         )
-        self.world.space.on_collision(
-            CollisionType.CORE, CollisionType.TERRAIN, begin=self._on_core_contact
-        )
-        self.world.space.on_collision(
-            CollisionType.VEHICLE, CollisionType.TERRAIN, post_solve=self._on_vehicle_contact
-        )
+        self._watch_collisions()
         self.impacts: list[float] = []
         """Impulses (N·s) of new vehicle-terrain contacts since the last :meth:`take_impacts`."""
         self.refuels: list[FuelBox] = []
@@ -156,6 +152,7 @@ class RunSession:
         self._max_x = self._start_x
         self._core_hit = False
         self._core_hit_roof = False
+        self._core_hit_obstacle = False
         self._had_drive = self.vehicle.core_has_drive()
         self._progress_x = self._start_x
         self._progress_t = 0.0
@@ -169,6 +166,35 @@ class RunSession:
         self._wet: set[int] = set()
         self.tunnel_fixes = 0
         """Times a part that went through the ground in one step was put back on top."""
+
+    def _set_hazards(self) -> None:
+        """The track's hazards besides the ground: wind, storms, birds and obstacles."""
+        gen = self.terrain.generator
+        self.wind = Wind(self.seed, gen.plan)
+        self.storms = Storms(gen)
+        self.strikes: list[Strike] = []
+        """Lightning strikes since the last :meth:`take_strikes`."""
+        self.birds = Birds(gen)
+        self.pecks: list[Peck] = []
+        """Balloons burst by birds since the last :meth:`take_pecks`."""
+        self.obstacles = Obstacles(gen, self.world.space)
+        self.obstacles.update(0.0, 0.0)
+        self.clatters: list[Clatter] = []
+        """Crushers landing and bridge planks dropping since the last :meth:`take_clatters`."""
+
+    def _watch_collisions(self) -> None:
+        self.world.space.on_collision(
+            CollisionType.CORE, CollisionType.TERRAIN, begin=self._on_core_contact
+        )
+        self.world.space.on_collision(
+            CollisionType.VEHICLE, CollisionType.TERRAIN, post_solve=self._on_vehicle_contact
+        )
+        self.world.space.on_collision(
+            CollisionType.CORE, CollisionType.OBSTACLE, begin=self._on_core_obstacle
+        )
+        self.world.space.on_collision(
+            CollisionType.VEHICLE, CollisionType.OBSTACLE, post_solve=self._on_vehicle_contact
+        )
 
     # ---- read-only state -----------------------------------------------------------------
 
@@ -258,6 +284,7 @@ class RunSession:
         self.vehicle.set_throttle(throttle)
         self._feel_wind()
         self._feel_water()
+        self._move_obstacles()
         self.vehicle.before_step(self.world.dt)
         before = [(b.position.x, b.position.y) for b, _ in self._round_parts]
         self.world.step()
@@ -270,6 +297,7 @@ class RunSession:
         x = self.vehicle.position[0]
         self._max_x = max(self._max_x, x)
         self.terrain.update(x)
+        self.obstacles.update(x, self.world.time)
         self._evaluate_end()
 
     def aftermath_step(self) -> None:
@@ -279,12 +307,15 @@ class RunSession:
             return
         self._feel_wind()
         self._feel_water()
+        self._move_obstacles()
         self.vehicle.before_step(self.world.dt)
         before = [(b.position.x, b.position.y) for b, _ in self._round_parts]
         self.world.step()
         self._undo_tunnelling(before)
         self.vehicle.after_step(self.world.dt)
-        self.terrain.update(self.vehicle.position[0])
+        x = self.vehicle.position[0]
+        self.terrain.update(x)
+        self.obstacles.update(x, self.world.time)
 
     def _feel_wind(self) -> None:
         x = self.vehicle.position[0]
@@ -293,6 +324,16 @@ class RunSession:
             self.vehicle.air = STILL_AIR  # still air, or sheltered in a cave
         else:
             self.vehicle.air = self.wind.flow(x, gen.height(x), self.world.time)
+
+    def _move_obstacles(self) -> None:
+        clatters = self.obstacles.step(self.world.time, self.world.dt)
+        if clatters and len(self.clatters) < _MAX_IMPACTS:
+            self.clatters.extend(clatters)
+
+    def take_clatters(self) -> list[Clatter]:
+        """Return and clear what the obstacles did since the last call (for sound)."""
+        clatters, self.clatters = self.clatters, []
+        return clatters
 
     def _feel_water(self) -> None:
         x = self.vehicle.position[0]
@@ -400,13 +441,14 @@ class RunSession:
         strikes = self.storms.step(t1 - self.world.dt, t1, self.vehicle)
         if strikes and len(self.strikes) < _MAX_IMPACTS:
             self.strikes.extend(strikes)
-        self._burst_on_roof()
+        self._burst_balloons()
         pecks = self.birds.step(t1, self.vehicle)
         if pecks and len(self.pecks) < _MAX_IMPACTS:
             self.pecks.extend(pecks)
 
-    def _burst_on_roof(self) -> None:
-        """A balloon that touches a cave roof (or a stalactite, or the cliff) bursts."""
+    def _burst_balloons(self) -> None:
+        """A balloon that touches a cave roof (or a stalactite, or the cliff) or an obstacle
+        bursts."""
         vehicle = self.vehicle
         if not vehicle.balloons:
             return
@@ -415,7 +457,9 @@ class RunSession:
         for balloon_id, balloon in list(vehicle.balloons.items()):
             x, y = tops[balloon_id]
             roof = gen.roof(x)
-            if roof is not None and y + balloon.radius >= roof:
+            if (roof is not None and y + balloon.radius >= roof) or self.obstacles.hits(
+                (x, y), balloon.radius
+            ):
                 vehicle.pop_balloon(balloon_id)
 
     def take_pecks(self) -> list[Peck]:
@@ -442,7 +486,12 @@ class RunSession:
     def _evaluate_end(self) -> None:
         now = self.world.time
         if self._core_hit:
-            self._end(EndReason.CORE_HIT_ROOF if self._core_hit_roof else EndReason.CORE_HIT_GROUND)
+            if self._core_hit_obstacle:
+                self._end(EndReason.CORE_HIT_OBSTACLE)
+            elif self._core_hit_roof:
+                self._end(EndReason.CORE_HIT_ROOF)
+            else:
+                self._end(EndReason.CORE_HIT_GROUND)
             return
         if self.under_s >= self.vehicle.water.breath_s:
             self._end(EndReason.DROWNED)
@@ -493,9 +542,16 @@ class RunSession:
         if arbiter.is_first_contact and len(self.impacts) < _MAX_IMPACTS:
             self.impacts.append(arbiter.total_impulse.length)
 
+    def _on_core_obstacle(self, _arbiter: pymunk.Arbiter, _space: pymunk.Space, _data: Any) -> None:
+        if not self._core_hit:
+            self._core_hit_obstacle = True
+        self._core_hit = True
+
     def _on_core_contact(self, arbiter: pymunk.Arbiter, _space: pymunk.Space, _data: Any) -> None:
         if not self._core_hit:
             x, y = self.vehicle.core.body.position
             ground = self.terrain.surface_y(x)
-            self._core_hit_roof = ground is not None and y > ground + _ROOF_HIT_ABOVE_M
+            high = ground is not None and y > ground + _ROOF_HIT_ABOVE_M
+            # high up, but only a cave makes it a roof: elsewhere it's the wall of a gap
+            self._core_hit_roof = high and bool(self.terrain.generator.caves_between(x - 1, x + 1))
         self._core_hit = True

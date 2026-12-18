@@ -81,7 +81,10 @@ def test_features_stay_inside_their_zone_margins() -> None:
             kinds_seen.add(f.kind)
             assert zone.start + CFG.feature_margin_m <= f.start
             assert f.end <= zone.end - CFG.feature_margin_m
-            assert f.kind in {k for k, _ in STYLES[zone.kind].features}
+            allowed = {k for k, _ in STYLES[zone.kind].features}
+            if zone.kind is ZoneKind.GAUNTLET:
+                allowed.add(FeatureKind.CHASM)  # under its bridges
+            assert f.kind in allowed
     assert kinds_seen == set(FeatureKind) - {FeatureKind.STALACTITE}  # roofs, not ground
 
 

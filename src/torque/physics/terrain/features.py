@@ -34,6 +34,8 @@ class FeatureKind(StrEnum):
     """A sheet of ice over the ground: no height of its own, almost no grip."""
     MUD = "mud"
     """A shallow pit full of thick mud that drags on everything in it."""
+    CHASM = "chasm"
+    """A deep, sheer-walled chasm under a Gauntlet's collapsing bridge."""
     POOL = "pool"
     """A wide basin full of water: float across it, jump it or wade through quickly."""
     STALACTITE = "stalactite"

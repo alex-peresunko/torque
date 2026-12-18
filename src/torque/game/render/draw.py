@@ -69,6 +69,7 @@ _PALETTES: dict[ZoneKind, theme.GroundPalette] = {
     ZoneKind.RIVER: theme.RIVER_GROUND,
     ZoneKind.ICE: theme.ICE_GROUND,
     ZoneKind.BOG: theme.BOG_GROUND,
+    ZoneKind.GAUNTLET: theme.ROCKS_GROUND,
 }
 
 

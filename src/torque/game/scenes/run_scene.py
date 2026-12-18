@@ -40,6 +40,7 @@ from torque.game.render.hud import (
     trick_popup,
 )
 from torque.game.render.ice_fx import draw_ice
+from torque.game.render.obstacles_fx import draw_obstacles
 from torque.game.render.sparks import Sparks
 from torque.game.render.storm_fx import StormFx
 from torque.game.render.water_fx import Splashes, draw_water
@@ -314,6 +315,8 @@ class RunScene(Scene):
             self.sounds.strike(strike)
         self.storm_fx.update(dt * speed * scale, strikes, self.session.vehicle)
         self._update_water(dt * speed * scale)
+        for clatter in self.session.take_clatters():
+            self.sounds.clatter(clatter)
         x, y = self.poses.position(self.session.vehicle.core.body, self.stepper.alpha)
         # the camera eases over simulated time, so it keeps up when fast-forwarding
         if self.crash_age is not None:
@@ -459,6 +462,7 @@ class RunScene(Scene):
                 self._draw_ghost(canvas)
         self.dust.draw(canvas, self.camera)
         with self.poses.blended(self.stepper.alpha):
+            draw_obstacles(canvas, self.camera, self.session.obstacles, self.session.time)
             draw_vehicle(canvas, self.camera, self.session.vehicle, terrain.generator.height)
         draw_water(canvas, self.camera, terrain, self.session.time, front=True)
         self.splashes.draw(canvas, self.camera)

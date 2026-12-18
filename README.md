@@ -95,10 +95,11 @@ banner:
 | Ice Field | Sheets of ice with almost no grip, between gritty strips: carry momentum up the climbs |
 | Badlands | Step-ups and ledge drops: climbing faces without flipping |
 | Cavern | A rock roof 5–6 m up with stalactites, and a cliff over the mouth: stay low, balloons burst on the rock |
+| Gauntlet | Moving obstacles: a seesaw, a collapsing bridge, a wrecking ball and a crusher. Timing, and nerve |
 | Jump Park | Kickers with sheer drops: stability in the air and surviving the landing |
 
-The first nine hard zones come in the order Rolling Hills, Rock Field, Bog, Canyon, River,
-Ice Field, Cavern, Badlands, Jump Park. The driver touching a cave roof or cliff crashes just as on the ground,
+The first ten hard zones come in the order Rolling Hills, Rock Field, Bog, Canyon, River,
+Ice Field, Cavern, Badlands, Gauntlet, Jump Park. The driver touching a cave roof or cliff crashes just as on the ground,
 and the cliff rises far into the sky, so a flying vehicle has to come down and go through.
 After that the zones are drawn at random and keep growing in size and density. The starter buggy usually ends in its first Canyon (about
 300 m); a well-built vehicle can go much further.
@@ -114,6 +115,14 @@ holds parts up harder, but it drags far more, even on slow parts, and its bottom
 slippery; wheels that sink in lose speed and battery. **Ice** sheets grip about a ninth as
 well as the ground (friction 0.1): wheels spin, braking slides, and a climb that starts on
 the ice needs a run-up.
+
+**Gauntlet obstacles** move on their own. A **seesaw** tips you down its far side (or
+launches you if you hit it fast). A rope **bridge** over a 6 m chasm drops each plank
+1.3 s after you touch it (less in later Gauntlets): don't stop. A spiked **wrecking ball**
+swings across the track from a gantry, low in the middle and high at the ends. A **crusher**
+slams a stone block down from a shaft that rises out of sight, so nothing goes over it;
+its lamp flashes just before it drops. The driver touching any of them crashes, and they
+burst balloons. Every obstacle keeps the same rhythm on the same seed.
 
 **Wind** blows against you in every zone after the first (caves are sheltered): a breeze in some, a gale in
 others (the zone banner says which), gusting and with updrafts and downdrafts. Near the

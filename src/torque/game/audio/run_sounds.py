@@ -10,8 +10,10 @@ import math
 
 from torque.game.audio.engine import EngineVoice
 from torque.game.audio.mixer import Audio
+from torque.physics.obstacles import Clatter
 from torque.physics.session import EndReason, RunSession
 from torque.physics.storms import Strike
+from torque.physics.terrain.gauntlet import ObstacleKind
 from torque.physics.vehicle import Vehicle
 
 _THUD_MIN_NS = 15.0
@@ -29,6 +31,7 @@ _WIND_LOUDEST = 0.55
 _ENDINGS = {
     EndReason.CORE_HIT_GROUND: "crash",
     EndReason.CORE_HIT_ROOF: "crash",
+    EndReason.CORE_HIT_OBSTACLE: "crash",
     EndReason.FELL_APART: "crash",
     EndReason.OUT_OF_ENERGY: "power_down",
     EndReason.STUCK: "stuck",
@@ -105,6 +108,17 @@ class RunSounds:
         """Thunder for a bolt, louder the closer it hit."""
         distance = abs(strike.hit[0] - self.session.vehicle.position[0])
         self.audio.play("thunder", max(0.35, 1.0 - distance / 40.0))
+
+    def clatter(self, clatter: Clatter) -> None:
+        """A crusher slamming down or a bridge plank giving way, quieter further off."""
+        distance = abs(clatter.x - self.session.vehicle.position[0])
+        level = max(0.0, 1.0 - distance / 30.0)
+        if level <= 0.05:
+            return
+        if clatter.kind is ObstacleKind.CRUSHER:
+            self.audio.play("slam", level)
+        else:
+            self.audio.play("creak", 0.7 * level)
 
     def splash(self, speed: float, *, mud: bool = False) -> None:
         """Something hit the water (or mud); harder hits are louder."""

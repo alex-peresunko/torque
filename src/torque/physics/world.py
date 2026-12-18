@@ -16,6 +16,7 @@ class CollisionType(IntEnum):
     TERRAIN = 1
     VEHICLE = 2
     CORE = 3
+    OBSTACLE = 4
 
 
 class PhysicsWorld:

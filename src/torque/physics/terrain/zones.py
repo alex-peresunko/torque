@@ -15,6 +15,7 @@ from enum import StrEnum
 from torque.config import TerrainConfig
 from torque.physics.terrain.caves import Cave, build_cave
 from torque.physics.terrain.features import BUILDERS, Feature, FeatureKind
+from torque.physics.terrain.gauntlet import Obstacle, build_gauntlet
 from torque.physics.terrain.noise import rng_for
 
 _ZONE_STREAM = 101
@@ -33,6 +34,7 @@ class ZoneKind(StrEnum):
     RIVER = "river"
     ICE = "ice"
     BOG = "bog"
+    GAUNTLET = "gauntlet"
 
     @property
     def display_name(self) -> str:
@@ -50,6 +52,7 @@ _TITLES = {
     ZoneKind.RIVER: "River",
     ZoneKind.ICE: "Ice Field",
     ZoneKind.BOG: "Bog",
+    ZoneKind.GAUNTLET: "Gauntlet",
 }
 
 
@@ -101,6 +104,7 @@ STYLES: dict[ZoneKind, ZoneStyle] = {
         features=((FeatureKind.ICE, 1.0),),
         spacing_m=(4.0, 8.0),
     ),
+    ZoneKind.GAUNTLET: ZoneStyle(hills=(0.5, 0.2, 0.06, 0.02)),
     ZoneKind.BOG: ZoneStyle(
         hills=(0.7, 0.25, 0.08, 0.03),
         features=((FeatureKind.MUD, 1.0),),
@@ -117,6 +121,7 @@ FIRST_CYCLE = (
     ZoneKind.ICE,
     ZoneKind.CAVE,
     ZoneKind.BADLANDS,
+    ZoneKind.GAUNTLET,
     ZoneKind.JUMPS,
 )
 HARD_KINDS = FIRST_CYCLE
@@ -134,6 +139,8 @@ class Zone:
     features: tuple[Feature, ...] = ()
     cave: Cave | None = None
     """The rock roof over a Cavern zone."""
+    obstacles: tuple[Obstacle, ...] = ()
+    """The moving obstacles of a Gauntlet zone."""
 
     @property
     def style(self) -> ZoneStyle:
@@ -218,10 +225,17 @@ class ZonePlan:
         severity = min(cfg.max_severity, 1.0 + cfg.severity_growth * max(0, level - 1))
         end = start + length
         features = self._place_features(index, kind, start, end, severity)
+        obstacles: tuple[Obstacle, ...] = ()
+        if kind is ZoneKind.GAUNTLET and cfg.amplitude_scale > 0.0:
+            features, obstacles = build_gauntlet(
+                self.seed, index, start, end, severity, margin=cfg.feature_margin_m
+            )
         cave = None
         if kind is ZoneKind.CAVE and cfg.amplitude_scale > 0.0:
             cave = build_cave(self.seed, index, start, end, severity)
-        self._zones.append(Zone(index, kind, level, start, end, severity, features, cave))
+        self._zones.append(
+            Zone(index, kind, level, start, end, severity, features, cave, obstacles)
+        )
         self._starts.append(start)
 
     def _place_features(

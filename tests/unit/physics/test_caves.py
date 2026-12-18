@@ -8,7 +8,7 @@ from torque.physics.terrain.zones import FIRST_CYCLE, Zone, ZoneKind
 CFG = TerrainConfig()
 
 
-def _caves(seed: int, upto: float = 3000.0) -> list[Zone]:
+def _caves(seed: int, upto: float = 5000.0) -> list[Zone]:
     gen = TerrainGenerator(seed, CFG)
     gen.zone_at(upto)
     return [z for z in gen.plan.zones if z.kind is ZoneKind.CAVE]

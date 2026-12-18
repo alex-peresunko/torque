@@ -327,6 +327,13 @@ def squelch() -> Signal:
     return normalise(mix((slap, 1.0), (suck, 0.6), offset=(0, 0.06)), 0.65)
 
 
+def creak() -> Signal:
+    """A wooden plank giving way: a dry creak and a crack."""
+    groan = envelope(resonate(tone((140, 90), 0.25, saw), 600, 200), 0.03, 0.12)
+    crack = envelope(highpass(noise(0.05, 71), 1_500), 0.0005, 0.015)
+    return normalise(mix((groan, 0.7), (crack, 1.0), offset=(0, 0.2)), 0.6)
+
+
 def glug() -> Signal:
     """The driver going under: a few sinking bubbles."""
     parts = [
@@ -407,6 +414,7 @@ ONE_SHOTS: dict[str, Callable[[], Signal]] = {
     "caw": caw,
     "splash": splash,
     "squelch": squelch,
+    "creak": creak,
     "glug": glug,
 }
 """Sounds played once per event."""

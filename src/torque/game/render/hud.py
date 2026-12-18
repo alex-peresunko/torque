@@ -53,6 +53,7 @@ def run_hints(*, thrusters: bool, actuators: bool) -> list[tuple[str, str]]:
 _REASON_COLORS: dict[EndReason, theme.Color] = {
     EndReason.CORE_HIT_GROUND: theme.ERROR,
     EndReason.CORE_HIT_ROOF: theme.ERROR,
+    EndReason.CORE_HIT_OBSTACLE: theme.ERROR,
     EndReason.FELL_APART: theme.ERROR,
     EndReason.STUCK: theme.WARN,
     EndReason.OUT_OF_ENERGY: theme.WARN,
@@ -62,6 +63,7 @@ _REASON_COLORS: dict[EndReason, theme.Color] = {
 _REASON_TITLES: dict[EndReason, str] = {
     EndReason.CORE_HIT_GROUND: "Crashed",
     EndReason.CORE_HIT_ROOF: "Crashed",
+    EndReason.CORE_HIT_OBSTACLE: "Crashed",
     EndReason.FELL_APART: "Fell apart",
     EndReason.STUCK: "Stuck",
     EndReason.OUT_OF_ENERGY: "Out of energy",
