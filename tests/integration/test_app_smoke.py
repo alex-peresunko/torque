@@ -308,7 +308,9 @@ def test_a_crash_plays_in_slow_motion_before_the_results(app: App) -> None:
     assert 0.08 < slow < 0.2  # ...is about a quarter of that in the world
     assert run.camera.ppm > ppm  # closing in
 
-    frame(app, 80)
+    frame(app, 120)  # 2.5 s in: still playing out
+    assert not run.showing_results
+    frame(app, 40)
     assert run.showing_results
     run.handle_event(key(pygame.K_r))
     assert run.camera.ppm == ppm

@@ -55,7 +55,7 @@ _LOOK_AHEAD_M = 3.0
 _VIEW_MARGIN = 0.3
 """The driver never gets closer to a screen edge than this fraction of the half-view."""
 _GHOST_ALPHA = 105
-_CRASH_S = 1.6
+_CRASH_S = 3.0
 """Real seconds of slow motion after the driver hits the ground, before the results."""
 _CRASH_SCALE = 0.25
 _CRASH_ZOOM = 1.5
