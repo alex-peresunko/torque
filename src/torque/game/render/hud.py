@@ -39,6 +39,12 @@ _WIND_PILL_MS = 3.0
 """Show the wind badge once the wind at the driver is at least this strong (m/s)."""
 _WIND_STRONG_MS = 8.0
 """The badge turns to a warning from this wind speed (m/s)."""
+_HEAT_PILL = 0.1
+"""Show the rocket's heat once it is at least this hot."""
+_HEAT_HOT = 0.7
+"""The rocket badge turns to a warning from this heat."""
+_THIN_AIR_SHARE = 0.9
+"""Show the thin-air badge once wings have less than this share of their lift."""
 THRUST_HINT = ("Space", "thrust")
 ACTUATE_HINT = ("W", "pistons / hinges")
 
@@ -219,26 +225,54 @@ def _draw_badges(canvas: Canvas, fonts: theme.Fonts, session: RunSession, speed:
         pill = _place_pill(canvas, fonts, text, right, y, manual=vehicle.actuators_on)
         right -= pill.width + 8
 
-    if any(t.firing for t in vehicle.thrusters.values()):
-        pill = _place_pill(canvas, fonts, "THRUST", right, y, fill=theme.FLAME_OUTER)
-        right -= pill.width + 8
+    for text, tint in _status_pills(session):
+        right -= _place_pill(canvas, fonts, text, right, y, fill=tint).width + 8
 
-    if session.under_s > 0.0 and session.result is None:
+
+Pill = tuple[str, theme.Color | None]
+
+
+def _status_pills(session: RunSession) -> list[Pill]:
+    """Badges for what the vehicle is going through, right to left: rocket, wings, water,
+    wind and damage."""
+    vehicle = session.vehicle
+    live = session.result is None
+    pills: list[Pill] = []
+    rocket = _rocket_pill(vehicle)
+    if rocket is not None:
+        pills.append(rocket)
+    if vehicle.wing_shake > 0.0 and live:
+        pills.append(("WING FLUTTER", theme.ERROR))
+    lift = vehicle.lift_share
+    if vehicle.has_wings and lift < _THIN_AIR_SHARE and live:
+        pills.append(
+            (f"THIN AIR {lift * 100:.0f}% LIFT", theme.ERROR if lift < 0.3 else theme.WARN)
+        )
+    if session.under_s > 0.0 and live:
         left = session.breath * vehicle.water.breath_s
-        air = theme.ERROR if session.breath < 0.5 else theme.WARN
-        pill = _place_pill(canvas, fonts, f"AIR {left:.1f} s", right, y, fill=air)
-        right -= pill.width + 8
-
+        pills.append((f"AIR {left:.1f} s", theme.ERROR if session.breath < 0.5 else theme.WARN))
     wind = _wind_speed(vehicle)
     if wind >= _WIND_PILL_MS:
-        tint = theme.WARN if wind >= _WIND_STRONG_MS else None
-        pill = _place_pill(canvas, fonts, f"WIND {wind:.0f} m/s", right, y, fill=tint)
-        right -= pill.width + 8
-
+        pills.append((f"WIND {wind:.0f} m/s", theme.WARN if wind >= _WIND_STRONG_MS else None))
     broken = vehicle.broken_count
     if broken:
-        text = f"{broken} PART{'S' if broken > 1 else ''} BROKEN"
-        _place_pill(canvas, fonts, text, right, y, fill=theme.ERROR)
+        pills.append((f"{broken} PART{'S' if broken > 1 else ''} BROKEN", theme.ERROR))
+    return pills
+
+
+def _rocket_pill(vehicle: Vehicle) -> Pill | None:
+    """The rocket badge: firing, its heat once it warms up, or overheated."""
+    heat = vehicle.rocket_heat
+    if vehicle.rocket_overheated:
+        return f"ROCKET OVERHEATED {heat * 100:.0f}%", theme.ERROR
+    firing = any(t.firing for t in vehicle.thrusters.values())
+    if heat < _HEAT_PILL:
+        return ("THRUST", theme.FLAME_OUTER) if firing else None
+    if firing:
+        tint: theme.Color | None = theme.WARN if heat >= _HEAT_HOT else theme.FLAME_OUTER
+    else:
+        tint = None
+    return f"{'THRUST' if firing else 'ROCKET'} HEAT {heat * 100:.0f}%", tint
 
 
 def _wind_speed(vehicle: Vehicle) -> float:

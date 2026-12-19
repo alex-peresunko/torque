@@ -1,9 +1,13 @@
-"""Wind: a headwind that is gentle near the ground and grows with height.
+"""Wind and air: a headwind that grows with height, and air that thins with height.
 
 Every zone gets a wind level from the seed (the opening Meadow is calm). The wind always
 blows against the direction of travel, gusts over time, and has a vertical part: updrafts
 and downdrafts. Near the ground only a share of it reaches the vehicle, so ordinary
-driving barely feels it, while anything floating or flying high is pushed about.
+driving barely feels it, while anything floating or flying high is pushed about, harder
+the higher it goes.
+
+The air also thins with height: wings lose their lift between ``LIFT_FULL_M`` and
+``LIFT_GONE_M`` above the ground, so every wing has a ceiling.
 
 Pure and deterministic: it depends only on the seed, the zone plan, x, height and time, so
 replays reproduce it exactly.
@@ -24,16 +28,25 @@ GROUND_SHARE = 0.3
 """Share of the wind felt right at the ground."""
 FULL_AT_M = 10.0
 """Height above the ground where the zone's full wind blows."""
-HIGH_AT_M = 25.0
-"""Height where the extra wind of the open sky is all there."""
-HIGH_BOOST = 0.5
-"""Extra share of wind high up (1.5x at ``HIGH_AT_M`` and above)."""
+HIGH_AT_M = 55.0
+"""Height where the wind stops growing."""
+HIGH_BOOST = 1.5
+"""Extra share of wind high up: it grows evenly from ``FULL_AT_M`` to 2.5x at
+``HIGH_AT_M``."""
 BLEND_M = 20.0
 """The wind changes between neighbouring zones over this distance."""
 VERTICAL_SHARE = 0.3
 """Updrafts and downdrafts reach this share of the horizontal wind."""
 PUSH_K = 0.5
 """Wind push on a bare part, per metre of its size: ``PUSH_K * size * |w| * w`` (N)."""
+DRAG_K = 0.12
+"""Drag on a bare part moving through the air, per metre of its size:
+``-DRAG_K * size * |v| * v`` (N). Lower than ``PUSH_K`` because a vehicle's parts shelter
+one another; it barely slows driving but caps how fast anything can fly."""
+LIFT_FULL_M = 15.0
+"""Wings have their full lift up to this height above the ground."""
+LIFT_GONE_M = 40.0
+"""Height above the ground where the air is too thin for any lift."""
 
 
 class WindLevel(StrEnum):
@@ -79,7 +92,13 @@ def zone_speed(seed: int, zone: Zone) -> float:
 def height_share(height: float) -> float:
     """How much of the zone's wind reaches a point ``height`` metres above the ground."""
     up = GROUND_SHARE + (1.0 - GROUND_SHARE) * smoothstep(max(0.0, height) / FULL_AT_M)
-    return up + HIGH_BOOST * smoothstep((height - FULL_AT_M) / (HIGH_AT_M - FULL_AT_M))
+    high = min(1.0, max(0.0, (height - FULL_AT_M) / (HIGH_AT_M - FULL_AT_M)))
+    return up + HIGH_BOOST * high
+
+
+def lift_share(height: float) -> float:
+    """How much of a wing's lift is left ``height`` metres above the ground."""
+    return 1.0 - smoothstep((height - LIFT_FULL_M) / (LIFT_GONE_M - LIFT_FULL_M))
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +115,10 @@ class AirFlow:
         """Wind velocity at height ``y`` (world metres)."""
         share = height_share(y - self.ground)
         return self.wx * share, self.wy * share
+
+    def lift_at(self, y: float) -> float:
+        """Share of a wing's lift left at height ``y`` (world metres)."""
+        return lift_share(y - self.ground)
 
 
 STILL_AIR = AirFlow()

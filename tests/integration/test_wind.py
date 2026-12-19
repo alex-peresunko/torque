@@ -57,4 +57,4 @@ def test_the_session_blows_the_zone_wind_and_can_turn_it_off() -> None:
         windy.step()
         still.step()
     assert windy.vehicle.air.wx < -1.0
-    assert still.vehicle.air == AirFlow()
+    assert (still.vehicle.air.wx, still.vehicle.air.wy) == (0.0, 0.0)

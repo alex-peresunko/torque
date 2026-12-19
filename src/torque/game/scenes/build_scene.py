@@ -9,7 +9,7 @@ from collections.abc import Callable
 import pygame
 
 from torque.domain.daily import daily_seed, today
-from torque.domain.design import VehicleDesign
+from torque.domain.design import LinkKind, VehicleDesign
 from torque.domain.parts import Catalog
 from torque.domain.persistence import PersistenceError
 from torque.domain.sharing import Challenge, SharingError, decode_any, encode_design
@@ -67,6 +67,16 @@ def weight_row(design: VehicleDesign, catalog: Catalog, gravity: float) -> list[
     if weight <= 0.0:
         return [("Weight", f"floats (balloons lift {lifted:.0f})")]
     return [("Weight", f"{weight:.0f} kg (balloons lift {lifted:.0f})")]
+
+
+def wing_row(design: VehicleDesign, catalog: Catalog) -> list[tuple[str, str]]:
+    """How fast the vehicle can fly before its weakest (longest) wing flutters: shown only
+    with wings."""
+    spans = [design.link_length(lk) for lk in design.links if lk.kind is LinkKind.WING]
+    if not spans:
+        return []
+    top = catalog.wing.top_speed_for(max(spans))
+    return [("Wing top speed", f"{top * 3.6:.0f} km/h")]
 
 
 class BuildScene(Scene):
@@ -593,6 +603,7 @@ class BuildScene(Scene):
         stats = [
             ("Mass", f"{design.mass(catalog):.0f} kg"),
             *weight_row(design, catalog, self.ctx.config.physics.gravity),
+            *wing_row(design, catalog),
             (
                 "Parts",
                 f"{len(design.nodes)} nodes  {len(design.links)} links  "

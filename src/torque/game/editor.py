@@ -117,7 +117,9 @@ _INFO: dict[Tool, tuple[str, str, str, str]] = {
         "Wing",
         "Wing",
         "W",
-        "Drag between nodes to add a wing: a rigid plate that catches the air. Tilt it to glide.",
+        "Drag between nodes to add a wing: a rigid plate that catches the air. Tilt it to "
+        "glide. Long wings lift more but flutter apart sooner, and air too high up holds "
+        "no lift.",
     ),
     Tool.SKID: (
         "Skid plate",
@@ -157,7 +159,7 @@ _INFO: dict[Tool, tuple[str, str, str, str]] = {
         "Rocket",
         "T",
         "Click a beam, wing or skid near the end it should push toward. Click it "
-        "again to flip. Hold Space in a run to fire.",
+        "again to flip. Hold Space in a run to fire; after 4 s it overheats and must cool.",
     ),
     Tool.HINGE: (
         "Motor hinge",

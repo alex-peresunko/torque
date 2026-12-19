@@ -21,7 +21,7 @@ from torque.physics.pickups import FuelBox, FuelBoxes
 from torque.physics.storms import Storms, Strike
 from torque.physics.terrain import TerrainGenerator, TerrainStream
 from torque.physics.vehicle import Vehicle
-from torque.physics.wind import STILL_AIR, Wind
+from torque.physics.wind import AirFlow, Wind
 from torque.physics.world import CollisionType, PhysicsWorld
 
 _ROOF_HIT_ABOVE_M = 1.5
@@ -321,7 +321,8 @@ class RunSession:
         x = self.vehicle.position[0]
         gen = self.terrain.generator
         if not self.config.terrain.wind or gen.roof(x) is not None:
-            self.vehicle.air = STILL_AIR  # still air, or sheltered in a cave
+            # still air, or sheltered in a cave; the air still thins with height
+            self.vehicle.air = AirFlow(ground=gen.height(x))
         else:
             self.vehicle.air = self.wind.flow(x, gen.height(x), self.world.time)
 

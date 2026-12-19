@@ -174,12 +174,31 @@ class WingSpec:
     lift_k: float = 8.0
     """Aerodynamic coefficient per metre of span in N·s²/m³
     (half air density times drag coefficient)."""
+    skin_drag: float = 0.005
+    """Drag along the airflow at any angle, as a share of ``lift_k``: it caps the
+    lift-to-drag ratio near 7."""
+    stall_deg: float = 15.0
+    """Angle of attack where the wing starts to stall and lose lift."""
+    stall_span_deg: float = 10.0
+    """Degrees past ``stall_deg`` over which the lift falls to ``stall_lift``."""
+    stall_lift: float = 0.35
+    """Share of the lift left once fully stalled; the drag stays."""
+    top_speed_short: float = 43.0
+    """Airspeed (m/s) a wing of zero span could take; longer wings flutter sooner."""
+    top_speed_loss_per_m: float = 6.0
+    """Top speed lost per metre of span (m/s)."""
+    flutter_s: float = 0.6
+    """Time over its top speed that a wing lasts before it snaps."""
 
     def cost_for(self, length: float) -> float:
         return self.cost_per_m * length
 
     def mass_for(self, length: float) -> float:
         return self.mass_per_m * length
+
+    def top_speed_for(self, length: float) -> float:
+        """Airspeed (m/s) above which a wing of this span flutters and then snaps."""
+        return self.top_speed_short - self.top_speed_loss_per_m * length
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,6 +229,12 @@ class ThrusterSpec:
     force: float = 900.0
     power_w: float = 25_000.0
     """Battery drain while firing."""
+    burn_s: float = 4.0
+    """Seconds of firing that heat a cold rocket until it overheats and cuts out."""
+    cool_s: float = 6.0
+    """Seconds for a fully hot rocket to cool down while idle."""
+    restart_heat: float = 0.3
+    """An overheated rocket fires again once it has cooled to this share of its heat."""
 
 
 @dataclass(frozen=True, slots=True)

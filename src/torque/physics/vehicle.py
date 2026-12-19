@@ -1,6 +1,6 @@
 """Runtime vehicle: pymunk bodies and joints built from a design, plus battery, motors,
-actuators (thrusters, pistons, hinges), gyros, balloons, wing aerodynamics, water and
-breaking.
+actuators (thrusters, pistons, hinges), gyros, balloons, air drag, wing aerodynamics,
+water and breaking.
 
 Created by :class:`torque.physics.factory.VehicleFactory`. Call :meth:`Vehicle.before_step`
 before and :meth:`Vehicle.after_step` after every physics step.
@@ -15,9 +15,9 @@ from dataclasses import dataclass, field
 import pymunk
 
 from torque.domain.design import LinkKind, WheelKind
-from torque.domain.parts import TyreSpec, WaterSpec
+from torque.domain.parts import TyreSpec, WaterSpec, WingSpec
 from torque.physics.terrain.pools import Pool, pool_at
-from torque.physics.wind import PUSH_K, STILL_AIR, AirFlow
+from torque.physics.wind import DRAG_K, PUSH_K, STILL_AIR, AirFlow
 
 Point = tuple[float, float]
 
@@ -54,6 +54,14 @@ class LinkPart:
     """Force at which the link gives way instead of breaking (pistons); scales ``stress``."""
     aero_k: float = 0.0
     """Wing coefficient times span (N·s²/m²); 0 for links that ignore the air."""
+    top_speed: float = float("inf")
+    """Wings: airspeed (m/s) above which the wing flutters and then snaps."""
+    airspeed: float = 0.0
+    """Wings: speed through the air in the last step (m/s)."""
+    flutter: float = 0.0
+    """Wings: how close fluttering has brought the wing to snapping (0..1)."""
+    shake: float = 0.0
+    """Wings: how hard it visibly shakes, from near its top speed (0..1)."""
     piston: PistonDrive | None = None
     cord: BungeeCord | None = None
 
@@ -92,7 +100,17 @@ class ThrusterPart:
     """+1 pushes along the link body's local +x (toward its node b), -1 the other way."""
     force: float
     power_w: float
+    burn_s: float = float("inf")
+    """Seconds of firing from cold until it overheats."""
+    cool_s: float = 1.0
+    """Seconds to cool from fully hot."""
+    restart_heat: float = 0.0
+    """An overheated rocket fires again once cooled to this heat."""
     firing: bool = False
+    heat: float = 0.0
+    """0 cold .. 1 overheated."""
+    overheated: bool = False
+    """Cut out until it cools down to ``restart_heat``."""
 
 
 @dataclass(slots=True, eq=False)
@@ -209,6 +227,7 @@ class Vehicle:
         joint_response_s: float = 0.0,
         tyre: TyreSpec | None = None,
         water: WaterSpec | None = None,
+        wing: WingSpec | None = None,
         thrusters: dict[int, ThrusterPart] | None = None,
         hinges: dict[int, HingePart] | None = None,
         balloons: dict[int, BalloonPart] | None = None,
@@ -234,6 +253,7 @@ class Vehicle:
         self.pools: list[Pool] = []
         """The water around the vehicle this step (set by the session before each step)."""
         self.water = water or WaterSpec()
+        self.wing = wing or WingSpec()
         self._floats: list[FloatPart] | None = None
         self._gravity = abs(gravity)
         self.actuators_on = False
@@ -336,6 +356,38 @@ class Vehicle:
         return len(self.broken_links) + len(self.detached_wheels)
 
     @property
+    def has_wings(self) -> bool:
+        """True while any wing is still on."""
+        return any(lk.aero_k > 0.0 and not lk.broken for lk in self.links.values())
+
+    @property
+    def wing_shake(self) -> float:
+        """How hard the shakiest wing flutters (0..1)."""
+        return max(
+            (lk.shake for lk in self.links.values() if lk.aero_k > 0.0 and not lk.broken),
+            default=0.0,
+        )
+
+    @property
+    def lift_share(self) -> float:
+        """Share of the wings' lift the air still gives at the driver's height."""
+        return self.air.lift_at(self.core.body.position.y)
+
+    @property
+    def rocket_heat(self) -> float:
+        """Heat of the hottest working rocket (0..1)."""
+        return max(
+            (t.heat for t in self.thrusters.values() if not self.links[t.link_id].broken),
+            default=0.0,
+        )
+
+    @property
+    def rocket_overheated(self) -> bool:
+        return any(
+            t.overheated for t in self.thrusters.values() if not self.links[t.link_id].broken
+        )
+
+    @property
     def has_actuators(self) -> bool:
         return bool(self.hinges) or any(lk.piston is not None for lk in self.links.values())
 
@@ -391,7 +443,7 @@ class Vehicle:
         self._apply_thrust()
         self._apply_aero(dt)
         self._apply_balloons(dt)
-        self._apply_wind()
+        self._apply_drag(dt)
         self._apply_water(dt)
         self._drive_gyros(dt)
         self._drive_pistons(dt)
@@ -401,24 +453,45 @@ class Vehicle:
         fire = self.thrust and self.has_energy
         for t in self.thrusters.values():
             link = self.links[t.link_id]
-            t.firing = fire and not link.broken and link.body is not None
+            t.firing = fire and not t.overheated and not link.broken and link.body is not None
             if t.firing and link.body is not None:
                 link.body.apply_force_at_local_point((t.direction * t.force, 0.0), (0.0, 0.0))
 
     def _apply_aero(self, dt: float) -> None:
-        """Flat-plate air force on wings: ``-k (v.n) |v| n``, clamped so it can't overshoot."""
+        """Air force on wings, clamped so it can't overshoot.
+
+        The flat-plate force ``-k (v.n) |v| n`` is split into drag (against the airflow) and
+        lift (across it). The lift fades past the stall angle, and skin drag
+        ``skin * k |v|^2`` always acts against the airflow. High above the ground the air
+        thins and the whole force fades with it, so wings neither lift nor slow a fall."""
+        spec = self.wing
         for link in self.links.values():
             body = link.body
             if link.aero_k <= 0.0 or link.broken or body is None:
                 continue
-            v = body.velocity - self.air.at(body.position.y)
+            y = body.position.y
+            v = body.velocity - self.air.at(y)
+            speed = v.length
+            link.airspeed = speed
+            if speed < 1e-6:
+                continue
+            u = v / speed
             n = pymunk.Vec2d(-math.sin(body.angle), math.cos(body.angle))
             vn = v.dot(n)
-            if vn == 0.0:
+            plate = n * (-math.copysign(link.aero_k * abs(vn) * speed, vn))
+            along = plate.dot(u)
+            lift = plate - u * along
+            attack = math.degrees(math.asin(min(1.0, abs(vn) / speed)))
+            thin = self.air.lift_at(y)
+            if thin <= 0.0:
                 continue
+            skin = spec.skin_drag * link.aero_k * speed * speed
+            force = (lift * stall_share(attack, spec) + u * (along - skin)) * thin
             mass = body.mass + self._node_mass(link.node_a) + self._node_mass(link.node_b)
-            magnitude = min(link.aero_k * abs(vn) * v.length, mass * abs(vn) / dt * 0.5)
-            body.apply_force_at_world_point(n * (-math.copysign(magnitude, vn)), body.position)
+            limit = mass * speed / dt * 0.5
+            if force.length > limit:
+                force = force * (limit / force.length)
+            body.apply_force_at_world_point(force, body.position)
 
     def _slacken_cords(self) -> None:
         for link in self.links.values():
@@ -438,23 +511,41 @@ class Vehicle:
                 fy -= v.y / speed * drag
             body.apply_force_at_world_point((fx, fy), body.position)
 
-    def _apply_wind(self) -> None:
-        """The wind's push on every bare part: ``PUSH_K * size * |w| * w`` at its centre.
+    def _apply_drag(self, dt: float) -> None:
+        """The air on every bare part: the wind's push ``PUSH_K * size * |w| * w`` at its
+        centre, and drag against the motion.
 
-        Wings and balloons feel the wind through their own air forces instead."""
+        The drag is ``-DRAG_K * S * |V| * V`` for the whole vehicle, with ``V`` the velocity
+        of its centre of mass and ``S`` the size of all its bare parts. It is shared out by
+        mass, so it slows the vehicle without damping its spin or straining its joints, and
+        is clamped so it can't reverse the motion.
+
+        Wings and balloons feel the air through their own forces instead."""
         air = self.air
-        if air.wx == 0.0 and air.wy == 0.0:
-            return
         if self._wind_parts_for != len(self.broken_links):
             self._wind_parts = self._find_wind_parts()
             self._wind_parts_for = len(self.broken_links)
-        for body, size in self._wind_parts:
-            wx, wy = air.at(body.position.y)
-            k = PUSH_K * size * math.hypot(wx, wy)
-            body.force += (k * wx, k * wy)
+        parts = self._wind_parts
+        if air.wx != 0.0 or air.wy != 0.0:
+            for body, size in parts:
+                wx, wy = air.at(body.position.y)
+                k = PUSH_K * size * math.hypot(wx, wy)
+                body.force += (k * wx, k * wy)
+        parts = [(body, size) for body, size in parts if body.body_type == pymunk.Body.DYNAMIC]
+        mass = sum(body.mass for body, _ in parts)
+        if mass <= 0.0:
+            return
+        vx = sum(body.velocity.x * body.mass for body, _ in parts) / mass
+        vy = sum(body.velocity.y * body.mass for body, _ in parts) / mass
+        speed = math.hypot(vx, vy)
+        if speed < 1e-6:
+            return
+        k = min(DRAG_K * sum(size for _, size in parts) * speed, mass / dt * 0.5) / mass
+        for body, _ in parts:
+            body.force -= (k * body.mass * vx, k * body.mass * vy)
 
     def _find_wind_parts(self) -> list[tuple[pymunk.Body, float]]:
-        """Bodies the wind pushes directly, with their size across the wind (m)."""
+        """Bodies the air acts on directly, with their size across the flow (m)."""
         parts = [(n.body, 2.0 * n.shape.radius) for n in self.nodes.values()]
         parts += [(w.body, 2.0 * w.shape.radius) for w in self.wheels.values()]
         parts += [
@@ -609,7 +700,45 @@ class Vehicle:
 
     def after_step(self, dt: float) -> None:
         self._drain_battery(dt)
+        self._heat_thrusters(dt)
         self._check_breaks(dt)
+        self._check_flutter(dt)
+
+    def _heat_thrusters(self, dt: float) -> None:
+        """Firing heats a rocket; idle, it cools. Overheated, it cuts out until cooler."""
+        for t in self.thrusters.values():
+            if t.firing:
+                t.heat = min(1.0, t.heat + dt / t.burn_s)
+                if t.heat >= 1.0:
+                    t.overheated = True
+                    t.firing = False
+            else:
+                t.heat = max(0.0, t.heat - dt / t.cool_s)
+                if t.overheated and t.heat <= t.restart_heat:
+                    t.overheated = False
+
+    def _check_flutter(self, dt: float) -> None:
+        """A wing faster through the air than its top speed flutters, and snaps if it keeps
+        on too long. Near and over the limit it shows as stress."""
+        snapped: list[LinkPart] = []
+        rate = dt / self.wing.flutter_s
+        for link in self.links.values():
+            if link.aero_k <= 0.0 or link.broken:
+                continue
+            over = link.airspeed / link.top_speed
+            if over > 1.0:
+                link.flutter = min(1.0, link.flutter + rate)
+            else:
+                link.flutter = max(0.0, link.flutter - rate)
+            warn = min(1.0, max(0.0, (over - FLUTTER_WARN) / (1.0 - FLUTTER_WARN)))
+            link.shake = max(warn, link.flutter)
+            link.stress = max(link.stress, 0.8 * warn, link.flutter)
+            if link.flutter >= 1.0:
+                snapped.append(link)
+        for link in snapped:
+            self._break(link)
+        if snapped:
+            self._rehome_motors()
 
     def _drain_battery(self, dt: float) -> None:
         if not self.has_energy:
@@ -691,6 +820,7 @@ class Vehicle:
     def _break(self, link: LinkPart) -> None:
         link.broken = True
         link.stress = 0.0
+        link.shake = 0.0
         self._space.remove(*link.joints, *link.extra)
         self.broken_links.append(link.link_id)
         for h in self.hinges.values():
@@ -750,6 +880,17 @@ class Vehicle:
                     seen.add(nxt)
                     queue.append(nxt)
         return seen
+
+
+FLUTTER_WARN = 0.85
+"""A wing starts to show stress from this share of its top speed."""
+
+
+def stall_share(attack_deg: float, spec: WingSpec) -> float:
+    """Share of a wing's lift left at an angle of attack: all of it below the stall angle,
+    then falling to ``spec.stall_lift``."""
+    past = (attack_deg - spec.stall_deg) / spec.stall_span_deg
+    return 1.0 - (1.0 - spec.stall_lift) * min(1.0, max(0.0, past))
 
 
 def _circle_under(depth: float, radius: float) -> float:

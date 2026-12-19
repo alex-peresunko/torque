@@ -126,9 +126,19 @@ burst balloons. Every obstacle keeps the same rhythm on the same seed.
 
 **Wind** blows against you in every zone after the first (caves are sheltered): a breeze in some, a gale in
 others (the zone banner says which), gusting and with updrafts and downdrafts. Near the
-ground you barely feel it; higher up it grows to full strength at 10 m and half as much again
-by 25 m. Balloons and wings catch it most, so a floating or flying vehicle gets pushed back
-while a heavy ground vehicle keeps rolling. The HUD shows the wind where the driver is.
+ground you barely feel it; higher up it grows to full strength at 10 m and keeps growing, to
+2.5 times as strong by 55 m. Balloons and wings catch it most, so a floating or flying vehicle
+gets pushed back while a heavy ground vehicle keeps rolling. The HUD shows the wind where the
+driver is.
+
+**Flying** has limits. The air drags on everything moving through it, so even a rocket has
+a top speed. A wing lifts best tilted a little: past 15° it stalls and loses most of its lift.
+Each wing has a top speed through the air (headwind counts): longer wings lift more but give
+way sooner, about 90 km/h for a 3 m wing and 130 km/h for a 1 m one. Near it the wing
+flutters (it shakes and buzzes, and the HUD warns); stay over it for 0.6 s and it snaps. The
+build panel shows the top speed of your longest wing. The air also thins with height: wings
+lose lift from 15 m above the ground and have none at 40 m, so every wing has a ceiling. And
+rockets overheat: 4 s of firing makes one cut out until it has cooled to 30%, about 4 s later.
 
 **Storm clouds** hang 5.5–8 m over some zones (always one in the first Rock Field, never in
 rests or caves). Each one flickers for about a second, then throws lightning at the highest

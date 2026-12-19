@@ -67,12 +67,12 @@ def test_wing_slows_a_fall_compared_with_a_beam() -> None:
         d.connect(left.id, right.id, kind)
         d.connect(left.id, core.id, LinkKind.BEAM)
         d.connect(right.id, core.id, LinkKind.BEAM)
-        sim = make_sim(d, drop_height=40.0)
+        sim = make_sim(d, drop_height=14.0)  # below the thin air
         sim.run(1.5)
         return sim.vehicle.core.body.velocity.y
 
     beam, wing = fall(LinkKind.BEAM), fall(LinkKind.WING)
-    assert beam < -14.0  # free fall
+    assert beam < -12.5  # almost free fall: only air drag slows it
     assert wing > -6.0
 
 
@@ -81,7 +81,7 @@ def test_wing_glides_forward_when_tilted() -> None:
     core = d.add_node(0.0, 0.0, is_core=True)
     tip = d.add_node(2.5, -0.8)  # nose down to the right
     d.connect(core.id, tip.id, LinkKind.WING)
-    sim = make_sim(d, drop_height=40.0)
+    sim = make_sim(d, drop_height=14.0)  # below the thin air
     sim.run(1.5)
     assert sim.vehicle.core.body.velocity.x > 1.0
 

@@ -118,6 +118,7 @@ class VehicleFactory:
             joint_response_s=self.catalog.joints.response_s,
             tyre=self.catalog.tyre,
             water=self.catalog.water,
+            wing=self.catalog.wing,
             thrusters=thrusters,
             hinges=hinges,
             balloons=balloons,
@@ -204,6 +205,7 @@ class VehicleFactory:
                     extra_mass=extra_mass,
                 )
                 part.aero_k = wing.lift_k * part.rest_length
+                part.top_speed = wing.top_speed_for(part.rest_length)
                 return part
             case LinkKind.SKID:
                 skid = cat.skid
@@ -361,6 +363,9 @@ class VehicleFactory:
             1.0 if thruster.toward == link.node_b else -1.0,
             spec.force,
             spec.power_w,
+            burn_s=spec.burn_s,
+            cool_s=spec.cool_s,
+            restart_heat=spec.restart_heat,
         )
 
     def _make_hinge(

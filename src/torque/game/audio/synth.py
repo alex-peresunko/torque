@@ -334,6 +334,26 @@ def creak() -> Signal:
     return normalise(mix((groan, 0.7), (crack, 1.0), offset=(0, 0.2)), 0.6)
 
 
+def fizzle() -> Signal:
+    """A rocket overheating: a sputter, then the hiss of hot metal cooling."""
+    sputter = [x if abs(x) > 0.9 else 0.0 for x in noise(0.25, 81)]
+    pops = envelope(lowpass(sputter, 2_500), 0.002, 0.12)
+    hiss = envelope(highpass(noise(0.7, 82), 2_500), 0.05, 0.4)
+    return normalise(mix((pops, 1.0), (hiss, 0.6), offset=(0, 0.12)), 0.6)
+
+
+def flutter_loop() -> Signal:
+    """A wing fluttering: a fast, harsh buzz of the plate shaking in the air."""
+    duration = 1.0
+    rattle = resonate(noise(duration, 91), 260.0, 140.0)
+    out: Signal = []
+    for i, x in enumerate(rattle):
+        t = i / RATE
+        beat = 0.5 + 0.5 * square((t * 17.0) % 1.0)
+        out.append(x * beat)
+    return normalise(seamless(lowpass(out, 1_800), 0.05), 0.6)
+
+
 def glug() -> Signal:
     """The driver going under: a few sinking bubbles."""
     parts = [
@@ -416,6 +436,7 @@ ONE_SHOTS: dict[str, Callable[[], Signal]] = {
     "squelch": squelch,
     "creak": creak,
     "glug": glug,
+    "fizzle": fizzle,
 }
 """Sounds played once per event."""
 
@@ -423,5 +444,6 @@ LOOPS: dict[str, Callable[[], Signal]] = {
     "thrust": thrust_loop,
     "whir": whir_loop,
     "wind": wind_loop,
+    "flutter": flutter_loop,
 }
 """Sounds that play continuously while their level is above zero."""

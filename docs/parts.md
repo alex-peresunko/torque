@@ -12,11 +12,11 @@ for tuning.
 | Rope | 2 / m | 0.3 kg/m | 0.3–5.0 m | 4 kN tension | Holds its ends at most its build length apart; goes slack when pushed |
 | Bungee | 4 / m | 0.4 kg/m | 0.3–4.0 m | 4.5 kN total pull | Slack when pushed; when stretched pulls k·Δl with k = 2500 N / length (softer when longer), up to double its length; damped only while taut |
 | Piston | 60 | 4 kg | 0.5–3.0 m | — (yields at 6 kN) | Rigid strut; `W` extends it to 150% of its build length at 1.2 m/s, and back |
-| Wing | 15 / m | 1 kg/m | 0.5–3.0 m | 5 kN per pin | Rigid plate with air force −k·L·(v·n)·\|v\|·n, k = 8 N·s²/m³ |
+| Wing | 15 / m | 1 kg/m | 0.5–3.0 m | 5 kN per pin; snaps after 0.6 s over its top speed | Rigid plate with air force −k·L·(v·n)·\|v\|·n, k = 8 N·s²/m³, plus skin drag 0.005·k·L·\|v\|²; stalls past 15°; top speed 43 − 6·L m/s (see Air) |
 | Skid | 12 / m | 3 kg/m | 0.3–3.0 m | 9 kN per pin | Thick rigid plate, friction 0.15: slides over rocks and ledges |
 | Wheel | 30 | 3 kg | r 0.45 m | 15 kN axle | Free spinning; friction 1.0. Prices are for size M (see below) |
 | Motor wheel | 80 | 5 kg | r 0.45 m | 15 kN axle | Up to 450 N·m torque, up to 14 rad/s; needs a beam, wing or skid on its node |
-| Thruster | 120 | 3 kg | on a rigid link | — | Pushes 900 N along its link while `Space` is held; draws 25 kW |
+| Thruster | 120 | 3 kg | on a rigid link | — | Pushes 900 N along its link while `Space` is held; draws 25 kW; overheats after 4 s of firing (see Air) |
 | Motor hinge | 70 | 2 kg | on a node | — | Joins two rigid links; `W` swings the arm 90° (up to 1200 N·m, 3 rad/s) and back; holds its angle otherwise |
 | Balloon | 40 | 0.3 kg | on a node | — | Pulls the node up with 130 N (about 13 kg) and drags in the air with −0.6·\|v\|·v; one per node |
 | Gyro | 90 | 4 kg | on a rigid link | — | Turns its link back to its build angle at up to 3 rad/s with up to 300 N·m; draws \|torque × spin\|; limp with an empty battery |
@@ -75,6 +75,17 @@ grips with friction 0.9, ice sheets 0.1 and the bottom of a mud pit 0.4 (`Terrai
 - Wind (see the README): balloons and wings use their speed through the air (vehicle
   velocity minus wind) in their air forces; every other part is pushed with
   0.5·size·|w|·w N, where size is a node's or wheel's diameter or 0.15 × a link's length.
+  The wind is 0.3× at the ground, full at 10 m and grows evenly to 2.5× at 55 m.
+- Air: the vehicle as a whole drags with −0.12·S·|V|·V N, where V is the velocity of its
+  centre of mass and S the sum of its bare parts' sizes; it is shared out by mass, so it
+  doesn't slow a spin. A wing's flat-plate force is split into drag and lift. Past 15° angle
+  of attack the lift falls to 35% over the next 10°. Skin drag 0.005·k·L·|v|² always acts
+  against the airflow, capping lift-to-drag near 7. A wing's whole air force fades from 15 m
+  to 40 m above the ground (thin air). A wing of span L flutters above 43 − 6·L m/s through
+  the air (it shows stress from 85% of that) and snaps after 0.6 s over it; time under the
+  limit heals the flutter at the same rate.
+- Rockets heat up while firing (cold to overheated in 4 s) and cool while idle (fully hot
+  to cold in 6 s). An overheated rocket cuts out until it is down to 30%.
 - The battery is shared and holds 300 kJ. Motors, hinges and gyros draw |torque × relative
   angular speed|, pistons |force × extension speed|, thrusters a flat 25 kW while firing. With an
   empty battery, pistons and hinges lock where they are.

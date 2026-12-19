@@ -1294,8 +1294,12 @@ def paint_thruster(
     toward_b: bool,
     firing: bool = False,
     flicker: float = 0.0,
+    heat: float = 0.0,
+    overheated: bool = False,
 ) -> None:
-    """A small rocket at the middle of link ``a``-``b``, nose toward the end it pushes to."""
+    """A small rocket at the middle of link ``a``-``b``, nose toward the end it pushes to.
+
+    It glows red as it heats up; overheated, it smokes instead of firing."""
     dx, dy = b[0] - a[0], b[1] - a[1]
     length = math.hypot(dx, dy)
     if length < 2:
@@ -1335,7 +1339,23 @@ def paint_thruster(
         at(tail, -half_w * 0.8),
         at(tail + size * 0.3, -half_w * 0.5),
     ]
-    canvas.polygon(nozzle, theme.NOZZLE)
+    glow = max(0.0, (heat - 0.35) / 0.65)
+    canvas.polygon(nozzle, theme.lerp_color(theme.NOZZLE, theme.HOT_METAL, glow))
+    if glow > 0.0:
+        canvas.glow(
+            at(tail + size * 0.15, 0.0),
+            max(2, round(size * 0.9)),
+            theme.HOT_METAL,
+            round(140 * glow),
+        )
+    if overheated:
+        for i in range(3):
+            drift = (flicker + i / 3) % 1.0
+            canvas.circle(
+                at(tail - size * (0.4 + 1.2 * drift), half_w * (0.6 * drift)),
+                max(2.0, size * (0.25 + 0.35 * drift)),
+                (*theme.SMOKE, round(150 * (1.0 - drift))),
+            )
     body = [
         at(tail + size * 0.3, half_w),
         at(half_len * 0.45, half_w),
@@ -1343,7 +1363,7 @@ def paint_thruster(
         at(half_len * 0.45, -half_w),
         at(tail + size * 0.3, -half_w),
     ]
-    canvas.polygon(body, theme.ROCKET_DARK)
+    canvas.polygon(body, theme.lerp_color(theme.ROCKET_DARK, theme.HOT_METAL, 0.6 * glow))
     inner = [
         at(tail + size * 0.38, half_w * 0.7),
         at(half_len * 0.42, half_w * 0.7),
@@ -1496,6 +1516,23 @@ def _link_width(kind: LinkKind, camera: Camera, catalog: Catalog) -> float:
             return max(5.0, camera.scale(catalog.beam.thickness * 2.8))
 
 
+_FLUTTER_M = 0.07
+"""How far a fluttering wing's trailing end swings at its worst, in metres."""
+_FLUTTER_HZ = 17.0
+
+
+def _shaken(ends: tuple[Point, Point], amount_px: float, seed: int) -> tuple[Point, Point]:
+    """A fluttering wing: its trailing end buzzes across the span."""
+    (ax, ay), (bx, by) = ends
+    length = math.hypot(bx - ax, by - ay)
+    if length < 1.0:
+        return ends
+    t = pygame.time.get_ticks() / 1000.0
+    swing = amount_px * math.sin(math.tau * _FLUTTER_HZ * t + seed)
+    nx, ny = -(by - ay) / length, (bx - ax) / length
+    return (ax - nx * swing * 0.3, ay - ny * swing * 0.3), (bx + nx * swing, by + ny * swing)
+
+
 def _paint_link(
     canvas: Canvas,
     kind: LinkKind,
@@ -1569,10 +1606,13 @@ def draw_vehicle(
             else:
                 a = vehicle.nodes[link.node_a].body.position
                 b = vehicle.nodes[link.node_b].body.position
+            ends = (camera.world_to_screen(*a), camera.world_to_screen(*b))
+            if link.shake > 0.0:
+                ends = _shaken(ends, link.shake * camera.scale(_FLUTTER_M), link.link_id)
             _paint_link(
                 canvas,
                 kind,
-                (camera.world_to_screen(*a), camera.world_to_screen(*b)),
+                ends,
                 width=_link_width(kind, camera, DEFAULT_CATALOG),
                 zoom=zoom,
                 rest_px=camera.scale(link.rest_length),
@@ -1593,6 +1633,8 @@ def draw_vehicle(
             toward_b=t.direction > 0,
             firing=t.firing,
             flicker=flicker,
+            heat=t.heat,
+            overheated=t.overheated,
         )
 
     _draw_vehicle_gyros(canvas, camera, vehicle)
