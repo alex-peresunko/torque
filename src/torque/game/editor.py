@@ -32,6 +32,7 @@ class Tool(StrEnum):
     NODE = "node"
     CORE = "core"
     BALLAST = "ballast"
+    BATTERY = "battery"
     WHEEL = "wheel"
     MOTOR = "motor_wheel"
     THRUSTER = "thruster"
@@ -139,6 +140,13 @@ _INFO: dict[Tool, tuple[str, str, str, str]] = {
         "Ballast",
         "6",
         "Left-click a node to add 10 kg, right-click to remove.",
+    ),
+    Tool.BATTERY: (
+        "Battery pack",
+        "Battery",
+        "A",
+        "Click a node to add a pack: +150 kJ of charge, but 20 kg. "
+        "Right-click removes one. Up to 2 per node.",
     ),
     Tool.WHEEL: (
         "Wheel",
@@ -291,6 +299,8 @@ class BuildEditor:
             if button == RIGHT:
                 if self.tool is Tool.BALLAST and node is not None:
                     self.design.change_ballast(node.id, -1, self.catalog)
+                elif self.tool is Tool.BATTERY and node is not None:
+                    self.design.change_batteries(node.id, -1, self.catalog)
                 else:
                     self._delete_at(x, y, pick_radius)
             elif button == LEFT:
@@ -352,6 +362,11 @@ class BuildEditor:
         elif tool is Tool.BALLAST:
             if node is not None:
                 self.design.change_ballast(node.id, +1, self.catalog)
+        elif tool is Tool.BATTERY:
+            if node is None:
+                self.message = "Click on a node to bolt a battery pack to it."
+                return
+            self.design.change_batteries(node.id, +1, self.catalog)
         elif tool is Tool.CORE:
             if node is None:
                 node = self._add_node(x, y)

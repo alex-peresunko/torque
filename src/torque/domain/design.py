@@ -76,6 +76,8 @@ class Node(_Part):
     x: float
     y: float
     ballast: int = Field(default=0, ge=0)
+    batteries: int = Field(default=0, ge=0)
+    """Battery packs on this node (never together with ballast)."""
     is_core: bool = False
 
 
@@ -226,6 +228,7 @@ class VehicleDesign(_Model):
         for n in self.nodes:
             total += catalog.core.cost if n.is_core else catalog.node.cost
             total += n.ballast * catalog.ballast.cost_per_unit
+            total += n.batteries * catalog.battery_pack.cost_per_unit
         for lk in self.links:
             total += lk.kind.spec(catalog).cost_for(self.link_length(lk))
         for w in self.wheels:
@@ -242,6 +245,7 @@ class VehicleDesign(_Model):
         for n in self.nodes:
             total += catalog.core.mass if n.is_core else catalog.node.mass
             total += n.ballast * catalog.ballast.mass_per_unit
+            total += n.batteries * catalog.battery_pack.mass_per_unit
         for lk in self.links:
             total += lk.kind.spec(catalog).mass_for(self.link_length(lk))
         for w in self.wheels:
@@ -287,6 +291,7 @@ class VehicleDesign(_Model):
         target = self.node(node_id)
         for n in self.nodes:
             n.is_core = n is target
+        target.batteries = 0
         if (w := self.wheel_on(node_id)) is not None:
             self.wheels.remove(w)
 
@@ -384,7 +389,24 @@ class VehicleDesign(_Model):
 
     def change_ballast(self, node_id: int, delta: int, catalog: Catalog = DEFAULT_CATALOG) -> None:
         n = self.node(node_id)
+        if n.batteries and delta > 0:
+            raise DesignError("that node carries a battery pack")
         n.ballast = max(0, min(catalog.ballast.max_units, n.ballast + delta))
+
+    def change_batteries(
+        self, node_id: int, delta: int, catalog: Catalog = DEFAULT_CATALOG
+    ) -> None:
+        n = self.node(node_id)
+        if n.is_core and delta > 0:
+            raise DesignError("battery packs go on a node, not on the core")
+        if n.ballast and delta > 0:
+            raise DesignError("that node carries ballast")
+        n.batteries = max(0, min(catalog.battery_pack.max_units, n.batteries + delta))
+
+    def battery_capacity(self, base_j: float, catalog: Catalog = DEFAULT_CATALOG) -> float:
+        """The built-in battery plus every pack, in joules."""
+        packs = sum(n.batteries for n in self.nodes)
+        return base_j + packs * catalog.battery_pack.capacity_j
 
     def remove_node(self, node_id: int) -> None:
         """Remove a node and everything attached to it."""

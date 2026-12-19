@@ -64,3 +64,19 @@ def test_a_flat_battery_cannot_light_a_rocket() -> None:
     assert sim.vehicle.ignite_next() is None
     sim.vehicle.refuel(1.0)
     assert sim.vehicle.ignite_next() is not None
+
+
+def test_battery_packs_stretch_the_range() -> None:
+    plain = make_buggy()
+    packed = make_buggy()
+    node = next(n for n in packed.nodes if not n.is_core)
+    packed.change_batteries(node.id, 2)
+    rules = GameRules(battery_range_m=40.0)
+    runs = []
+    for design in (plain, packed):
+        session = RunSession(design, seed=1, config=replace(CFG, rules=rules))
+        session.fuel.collect = lambda points: []  # type: ignore[method-assign]  # no refills
+        while session.vehicle.has_energy and session.time < 60.0:
+            session.step()
+        runs.append(session.distance)
+    assert runs[1] > runs[0] * 1.5

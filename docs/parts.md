@@ -21,6 +21,7 @@ for tuning.
 | Balloon | 40 | 0.3 kg | on a node | — | Pulls the node up with 130 N (about 13 kg) and drags in the air with −0.6·\|v\|·v; one per node |
 | Gyro | 90 | 4 kg | on a rigid link | — | Turns its link back to its build angle at up to 3 rad/s with up to 300 N·m; draws \|torque × spin\|; limp with an empty battery |
 | Ballast | 5 / unit | 10 kg / unit | on a node | — | At most 5 units per node |
+| Battery pack | 40 / pack | 20 kg / pack | on a node (not the core, not with ballast) | — | +150 kJ each, about 97 m more range on distance alone; at most 2 per node. Fuel boxes refill packs too |
 
 **Wheel sizes.** Click a wheel again with its tool to cycle S → M → L. Motor torque and top
 spin rate are the same for every size, so big wheels are faster and climb steps more easily
@@ -61,8 +62,8 @@ Values live in `WaterSpec`.
 | Skid | 1 kg/m | no |
 | Wheel | half its mass | no |
 
-Ballast, and the mass springs, ropes, hinges, balloons, thrusters and gyros add to their node
-or link, displace nothing. Under water each part drags with −60·size·|v|·v N (size is a
+Ballast, battery packs, and the mass springs, ropes, hinges, balloons, thrusters and gyros
+add to their node or link, displace nothing. Under water each part drags with −60·size·|v|·v N (size is a
 round part's diameter or a link's length); a wheel's drag acts 0.6 × its radius below its
 centre, so spinning it paddles. The driver lasts 3 s with the core fully under water.
 
@@ -85,8 +86,9 @@ grips with friction 0.9, ice sheets 0.1 and the bottom of a mud pit 0.4 (`Terrai
   to 40 m above the ground (thin air). A wing of span L flutters above 43 − 6·L m/s through
   the air (it shows stress from 85% of that) and snaps after 0.6 s over it; time under the
   limit heals the flutter at the same rate.
-- The battery is shared and holds 300 kJ. Every metre of new forward progress costs 1/195 of
-  it, so it never lasts 195 m (fuel boxes are at least 200 m apart three gaps on). Motors,
+- The battery is shared and holds 300 kJ, plus 150 kJ per battery pack. Every metre of new
+  forward progress costs 300 kJ / 195 m ≈ 1.54 kJ, so the built-in battery never lasts
+  195 m (fuel boxes are at least 200 m apart three gaps on). Motors,
   hinges and gyros also draw |torque × relative angular speed|, pistons |force × extension
   speed|. A motor wheel under throttle also draws 0.15 × max torque × |throttle × spin|, grip
   or no grip. Rockets carry their own fuel but need charge to light. With an empty battery,

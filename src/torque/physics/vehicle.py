@@ -29,6 +29,7 @@ class NodePart:
     shape: pymunk.Circle
     is_core: bool
     ballast: int
+    batteries: int = 0
 
 
 @dataclass(slots=True, eq=False)
@@ -325,8 +326,13 @@ class Vehicle:
         self.energy_j = min(self.battery_capacity_j, self.energy_j + gained)
         self._apply_motor_commands()
 
+    def spend(self, energy_j: float) -> None:
+        """Use ``energy_j`` joules, down to empty."""
+        self.energy_j = max(0.0, self.energy_j - energy_j)
+        self._apply_motor_commands()
+
     def drain(self, fraction: float) -> None:
-        """Burn ``fraction`` of the battery's capacity (distance, lightning), down to empty."""
+        """Burn ``fraction`` of the battery's capacity (a lightning strike), down to empty."""
         self.energy_j = max(0.0, self.energy_j - fraction * self.battery_capacity_j)
         self._apply_motor_commands()
 

@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 import pygame
 
+from torque.config import GameRules
 from torque.domain.daily import daily_seed, today
 from torque.domain.design import LinkKind, VehicleDesign
 from torque.domain.parts import Catalog
@@ -44,6 +45,7 @@ TOOLBAR_W = 210
 PANEL_W = 300
 _TILE_COLUMNS = 3
 _TILE_H = 50
+_TILE_MIN_H = 38
 _TILE_GAP = 5
 _ROW_H = 34
 _PICK_PX = 14
@@ -67,6 +69,13 @@ def weight_row(design: VehicleDesign, catalog: Catalog, gravity: float) -> list[
     if weight <= 0.0:
         return [("Weight", f"floats (balloons lift {lifted:.0f})")]
     return [("Weight", f"{weight:.0f} kg (balloons lift {lifted:.0f})")]
+
+
+def battery_row(design: VehicleDesign, catalog: Catalog, rules: GameRules) -> list[tuple[str, str]]:
+    """Total charge and how far it lasts on distance alone (motors shorten it)."""
+    capacity = design.battery_capacity(rules.battery_capacity_j, catalog)
+    reach = capacity / rules.battery_capacity_j * rules.battery_range_m
+    return [("Battery", f"{capacity / 1000:.0f} kJ, under {reach:.0f} m")]
 
 
 def wing_row(design: VehicleDesign, catalog: Catalog) -> list[tuple[str, str]]:
@@ -139,14 +148,19 @@ class BuildScene(Scene):
         self.buttons.clear()
         x, w = 12, TOOLBAR_W - 24
         tile_w = (w - (_TILE_COLUMNS - 1) * _TILE_GAP) // _TILE_COLUMNS
+        rows = -(-len(Tool) // _TILE_COLUMNS)
+        # below the tiles: the design label, three rows of actions, grid snap, then Run
+        below = 28 + 4 * _ROW_H + 64 + 6
+        room = (self.height - _TOOLS_Y - below + _TILE_GAP) // rows - _TILE_GAP
+        tile_h = max(_TILE_MIN_H, min(_TILE_H, room))
         for i, tool in enumerate(Tool):
             row, col = divmod(i, _TILE_COLUMNS)
             button = Button(
                 pygame.Rect(
                     x + col * (tile_w + _TILE_GAP),
-                    _TOOLS_Y + row * (_TILE_H + _TILE_GAP),
+                    _TOOLS_Y + row * (tile_h + _TILE_GAP),
                     tile_w,
-                    _TILE_H,
+                    tile_h,
                 ),
                 tool.short_label,
                 self._tool_setter(tool),
@@ -156,8 +170,7 @@ class BuildScene(Scene):
             )
             self.tool_buttons[tool] = button
             self.buttons.append(button)
-        rows = -(-len(Tool) // _TILE_COLUMNS)
-        y = _TOOLS_Y + rows * (_TILE_H + _TILE_GAP) - _TILE_GAP
+        y = _TOOLS_Y + rows * (tile_h + _TILE_GAP) - _TILE_GAP
         self._file_label_y = y + 12
         y += 28
         actions: list[tuple[str, str, Callable[[], None]]] = [
@@ -604,6 +617,7 @@ class BuildScene(Scene):
         stats = [
             ("Mass", f"{design.mass(catalog):.0f} kg"),
             *weight_row(design, catalog, self.ctx.config.physics.gravity),
+            *battery_row(design, catalog, self.ctx.config.rules),
             *wing_row(design, catalog),
             (
                 "Parts",

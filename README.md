@@ -36,13 +36,13 @@ Designs and best scores are saved under `~/.torque/`. Set `TORQUE_HOME` to use a
 |---|---|
 | `1`–`9` / toolbar | Beam, Spring, Node, Wheel, Motor wheel, Ballast, Core, Move, Delete |
 | `L` `E` `P` `W` `K` | Rope, Bungee, Piston, Wing, Skid |
-| `T` `H` `B` `O` | Thruster, Motor hinge, Balloon, Gyro |
+| `T` `H` `B` `O` `A` | Thruster, Motor hinge, Balloon, Gyro, Battery pack |
 | Drag (link tools) | Connect two nodes. Dragging to empty space creates a node there |
 | Click a wheel again | Cycle its size: S, M, L |
 | Thruster | Click a beam near the end it should push toward; click again to flip. Rockets are numbered in the order you place them |
 | Hinge | Click a node where two beams meet, nearer the arm that should swing; click again to flip |
 | Balloon / Gyro | Click a node to tie a balloon to it / click a beam to mount a gyro on it |
-| Right-click | Delete the part under the cursor (Ballast tool: remove 10 kg) |
+| Right-click | Delete the part under the cursor (Ballast tool: remove 10 kg; Battery tool: remove a pack) |
 | `G` | Toggle grid snap |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+S` / `Ctrl+O` / `Ctrl+N` | Save / load / new design |
@@ -161,7 +161,9 @@ vehicle through one to refill the battery to full; the HUD shows how far the nex
 The battery runs down fast: every metre gained costs charge whatever moves you, and running
 motors draw more on top, even when the wheels spin without grip in mud, on ice or in the air.
 A full battery never lasts past the second box ahead, so you can skip one box at most, and
-only a lean vehicle on an easy stretch manages even that.
+only a lean vehicle on an easy stretch manages even that. **Battery packs** stretch the range
+(+150 kJ, about 97 m each) but weigh 20 kg apiece, so the motors work harder; the build panel
+shows the total charge and the most it can last.
 
 ## Playing with friends
 

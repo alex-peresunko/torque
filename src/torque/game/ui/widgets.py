@@ -259,8 +259,9 @@ class Button:
     def _draw_tile(self, canvas: Canvas, fonts: theme.Fonts) -> None:
         r = self.rect
         if self.icon is not None:
-            box = pygame.Rect(0, 0, 26, 26)
-            box.center = (r.centerx, r.y + 20)
+            side = max(14, min(26, r.height - 24))  # shrinks on short tiles, clear of the label
+            box = pygame.Rect(0, 0, side, side)
+            box.center = (r.centerx, r.y + 7 + side // 2)
             self.icon(canvas, box, self.active)
         text_color = theme.ACCENT if self.active else theme.TEXT_DIM
         draw_text(

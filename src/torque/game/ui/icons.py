@@ -59,6 +59,8 @@ def draw_tool_icon(canvas: Canvas, tool: Tool, rect: pygame.Rect, active: bool) 
             draw.paint_wheel(canvas, (cx, cy), half - 1, math.pi / 2, driven=True)
         case Tool.BALLAST:
             draw.paint_ballast(canvas, (cx, cy), half - 3, 2)
+        case Tool.BATTERY:
+            draw.paint_battery_pack(canvas, (cx, cy + 1), half - 4, 2)
         case Tool.CORE:
             draw.paint_core(canvas, (cx, cy), half - 2, 0.0)
         case Tool.MOVE:

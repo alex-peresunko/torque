@@ -42,14 +42,14 @@ class VehicleFactory:
     def __init__(self, catalog: Catalog = DEFAULT_CATALOG) -> None:
         self.catalog = catalog
 
-    def node_radius(self, is_core: bool, ballast: int) -> float:
+    def node_radius(self, is_core: bool, ballast: int, batteries: int = 0) -> float:
         if is_core:
             return self.catalog.core.radius
-        return self.catalog.node.radius + 0.03 * ballast
+        return self.catalog.node.radius + 0.03 * (ballast + batteries)
 
     def lowest_point(self, design: VehicleDesign) -> float:
         """Lowest y of any part in design space (wheels included)."""
-        lows = [n.y - self.node_radius(n.is_core, n.ballast) for n in design.nodes]
+        lows = [n.y - self.node_radius(n.is_core, n.ballast, n.batteries) for n in design.nodes]
         for w in design.wheels:
             lows.append(design.node(w.node).y - wheel_radius(w, self.catalog))
         return min(lows, default=0.0)
@@ -115,7 +115,7 @@ class VehicleFactory:
             nodes,
             links,
             wheels,
-            battery_capacity_j,
+            design.battery_capacity(battery_capacity_j, self.catalog),
             rolling_resistance=rolling_resistance,
             gravity=gravity,
             joint_response_s=self.catalog.joints.response_s,
@@ -164,8 +164,10 @@ class VehicleFactory:
         cat = self.catalog
         is_core, ballast = node.is_core, node.ballast
         base = cat.core.mass if is_core else cat.node.mass
+        packs = node.batteries
         mass = base + ballast * cat.ballast.mass_per_unit + extra_mass
-        radius = self.node_radius(is_core, ballast)
+        mass += packs * cat.battery_pack.mass_per_unit
+        radius = self.node_radius(is_core, ballast, packs)
         body = pymunk.Body(mass, pymunk.moment_for_circle(mass, 0, radius))
         body.position = pos
         shape = pymunk.Circle(body, radius)
@@ -173,7 +175,7 @@ class VehicleFactory:
         shape.friction = _FRAME_FRICTION
         shape.collision_type = CollisionType.CORE if is_core else CollisionType.VEHICLE
         space.add(body, shape)
-        return NodePart(node.id, body, shape, is_core, ballast)
+        return NodePart(node.id, body, shape, is_core, ballast, packs)
 
     def _make_link(
         self,

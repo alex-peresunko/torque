@@ -21,6 +21,7 @@ from torque.game.render.camera import Camera
 from torque.game.render.canvas import AnyColor, Canvas
 from torque.game.ui import theme
 from torque.game.ui.widgets import draw_pill, draw_text
+from torque.physics.factory import VehicleFactory
 from torque.physics.pickups import FuelBoxes
 from torque.physics.terrain import FeatureKind, TerrainStream, ZoneKind
 from torque.physics.terrain.caves import Cave
@@ -1012,6 +1013,65 @@ def paint_ballast(
             canvas.circle(corner, max(1.2, half * 0.08), theme.shade(theme.BALLAST, 1.4))
 
 
+def paint_battery_pack(
+    canvas: Canvas,
+    center: Point,
+    radius_px: float,
+    units: int,
+    *,
+    angle: float = 0.0,
+    charge: float = 1.0,
+) -> None:
+    """A battery pack: a dark cell casing with a terminal on top and a green bar per pack,
+    lit to the vehicle's ``charge`` (0 to 1)."""
+    half = max(4.0, radius_px)
+    hw, hh = half * 0.82, half
+
+    def box(x0: float, y0: float, x1: float, y1: float) -> list[Point]:
+        return [prims.rotated(center, p, angle) for p in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+
+    canvas.polygon(box(-hw * 0.4, -hh - half * 0.22, hw * 0.4, -hh + 1), theme.BATTERY_EDGE)
+    canvas.polygon(box(-hw, -hh, hw, hh), theme.BATTERY_EDGE)
+    rim = max(1.5, half * 0.14)
+    canvas.polygon(box(-hw + rim, -hh + rim, hw - rim, hh - rim), theme.BATTERY_CASE)
+    canvas.polygon(
+        box(-hw + rim, -hh + rim, hw - rim, -hh + rim * 2), theme.shade(theme.BATTERY_CASE, 1.4)
+    )
+    units = max(1, units)
+    gap = max(1.0, half * 0.1)
+    inner_top, inner_bottom = -hh + rim * 2 + gap, hh - rim - gap
+    slot = (inner_bottom - inner_top - gap * (units - 1)) / units
+    for k in range(units):
+        y1 = inner_bottom - k * (slot + gap)
+        y0 = y1 - slot
+        lit = max(0.0, min(1.0, charge * units - k))
+        canvas.polygon(
+            box(-hw + rim + gap, y0, hw - rim - gap, y1), theme.shade(theme.BATTERY_CELL, 0.3)
+        )
+        if lit > 0.0:
+            x1 = -hw + rim + gap + (2 * (hw - rim - gap)) * lit
+            canvas.polygon(box(-hw + rim + gap, y0, x1, y1), theme.BATTERY_CELL)
+
+
+def _paint_load(
+    canvas: Canvas,
+    center: Point,
+    radius_px: float,
+    load: tuple[int, int],
+    *,
+    angle: float = 0.0,
+    charge: float = 1.0,
+) -> bool:
+    """Paint a node's ballast or battery packs (``load`` is their counts); False if it has
+    neither."""
+    ballast, batteries = load
+    if ballast:
+        paint_ballast(canvas, center, radius_px, ballast, angle)
+    elif batteries:
+        paint_battery_pack(canvas, center, radius_px, batteries, angle=angle, charge=charge)
+    return bool(ballast or batteries)
+
+
 def paint_core(canvas: Canvas, center: Point, radius_px: float, angle: float) -> None:
     """The driver's helmet: a racing stripe and visor that turn with it, lit from the sun."""
     r = max(5.0, radius_px)
@@ -1668,16 +1728,22 @@ def draw_vehicle(
         )
 
     for node in vehicle.nodes.values():
-        if node.node_id in wheel_nodes | hinge_nodes and not node.is_core and not node.ballast:
+        heavy = node.ballast or node.batteries
+        if node.node_id in wheel_nodes | hinge_nodes and not node.is_core and not heavy:
             continue
         p = node.body.position
         center = camera.world_to_screen(p.x, p.y)
         radius = camera.scale(node.shape.radius)
         if node.is_core:
             paint_core(canvas, center, radius, node.body.angle)
-        elif node.ballast:
-            paint_ballast(canvas, center, radius, node.ballast, node.body.angle)
-        else:
+        elif not _paint_load(
+            canvas,
+            center,
+            radius,
+            (node.ballast, node.batteries),
+            angle=node.body.angle,
+            charge=vehicle.energy_fraction,
+        ):
             paint_node(canvas, center, radius)
 
 
@@ -1794,13 +1860,12 @@ def draw_design(
         )
 
     for n in design.nodes:
-        radius = catalog.core.radius if n.is_core else catalog.node.radius + 0.03 * n.ballast
         center = camera.world_to_screen(n.x, n.y)
-        r_px = camera.scale(radius)
+        r_px = camera.scale(VehicleFactory(catalog).node_radius(n.is_core, n.ballast, n.batteries))
         if n.is_core:
             paint_core(canvas, center, r_px, 0.0)
-        elif n.ballast:
-            paint_ballast(canvas, center, r_px, n.ballast)
+        elif n.ballast or n.batteries:
+            _paint_load(canvas, center, r_px, (n.ballast, n.batteries))
         elif (hinge := design.hinge_at(n.id)) is not None:
             paint_hinge(
                 canvas, center, camera.scale(_HINGE_RADIUS_M), clockwise=hinge.swing_deg < 0

@@ -479,7 +479,8 @@ class RunSession:
         return strikes
 
     def _use_range(self, x: float) -> None:
-        """New forward distance costs charge on top of motor work (``battery_range_m``).
+        """New forward distance costs charge on top of motor work: the built-in battery lasts
+        ``battery_range_m``, battery packs stretch it.
 
         Charged by the core's forward speed, so faster progress drains faster; capped by the
         new ground actually gained, so rolling back and forth costs nothing extra.
@@ -488,7 +489,8 @@ class RunSession:
             return
         gained = min(x - self._max_x, max(0.0, self.vehicle.velocity[0]) * self.world.dt)
         if gained > 0.0:
-            self.vehicle.drain(gained / self.rules.battery_range_m)
+            per_m = self.rules.battery_capacity_j / self.rules.battery_range_m
+            self.vehicle.spend(gained * per_m)
 
     def _collect_fuel(self) -> None:
         taken = self.fuel.collect(self.vehicle.part_positions())

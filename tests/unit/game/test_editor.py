@@ -172,7 +172,7 @@ def test_issues_are_cached_and_refresh_on_change(ed: BuildEditor) -> None:
 
 def test_every_tool_has_a_unique_key() -> None:
     keys = [t.key for t in Tool]
-    assert len(keys) == len(set(keys)) == 18
+    assert len(keys) == len(set(keys)) == 19
     assert not set(keys) & set("VGRDIX")  # build-scene keys: sound, snap, seeds, challenge
     assert [Tool.for_key(str(i)) for i in range(1, 10)] == [
         Tool.BEAM,

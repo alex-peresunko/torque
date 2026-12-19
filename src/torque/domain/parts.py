@@ -15,6 +15,7 @@ class PartKind(StrEnum):
     WHEEL = "wheel"
     MOTOR_WHEEL = "motor_wheel"
     BALLAST = "ballast"
+    BATTERY_PACK = "battery_pack"
     ROPE = "rope"
     PISTON = "piston"
     WING = "wing"
@@ -380,6 +381,17 @@ class BallastSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class BatteryPackSpec:
+    """Extra cells bolted onto a node: more charge, but heavy (more work for the motors)."""
+
+    cost_per_unit: int = 40
+    mass_per_unit: float = 20.0
+    capacity_j: float = 150_000.0
+    """Half the built-in battery per pack."""
+    max_units: int = 2
+
+
+@dataclass(frozen=True, slots=True)
 class JointStrength:
     """How much force each kind of joint takes before it breaks, in newtons.
 
@@ -446,6 +458,7 @@ class Catalog:
     motor_wheel: MotorWheelSpec = field(default_factory=MotorWheelSpec)
     tyre: TyreSpec = field(default_factory=TyreSpec)
     ballast: BallastSpec = field(default_factory=BallastSpec)
+    battery_pack: BatteryPackSpec = field(default_factory=BatteryPackSpec)
     wheel_sizes: WheelSizes = field(default_factory=WheelSizes)
     rope: RopeSpec = field(default_factory=RopeSpec)
     piston: PistonSpec = field(default_factory=PistonSpec)
