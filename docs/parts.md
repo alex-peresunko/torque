@@ -15,13 +15,13 @@ for tuning.
 | Wing | 15 / m | 1 kg/m | 0.5–3.0 m | 5 kN per pin; snaps after 0.6 s over its top speed | Rigid plate with air force −k·L·(v·n)·\|v\|·n, k = 8 N·s²/m³, plus skin drag 0.005·k·L·\|v\|²; stalls past 15°; top speed 43 − 6·L m/s (see Air) |
 | Skid | 12 / m | 3 kg/m | 0.3–3.0 m | 9 kN per pin | Thick rigid plate, friction 0.15: slides over rocks and ledges |
 | Wheel | 30 | 3 kg | r 0.45 m | 15 kN axle | Free spinning; friction 1.0. Prices are for size M (see below) |
-| Motor wheel | 80 | 5 kg | r 0.45 m | 15 kN axle | Up to 450 N·m torque, up to 14 rad/s; draws charge while spinning under throttle, even without grip; needs a beam, wing or skid on its node |
+| Motor wheel | 80 | 5 kg | r 0.45 m | 15 kN axle | Up to 450 N·m torque, up to 14 rad/s; draws charge while spinning under throttle, even without grip (more for bigger wheels); needs a beam, wing or skid on its node |
 | Thruster | 60 | 3 kg | on a rigid link | — | One-shot solid rocket: `Space` lights the next one in placing order; it pushes 500 N along its link for 2.5 s, then is spent. No battery |
 | Motor hinge | 70 | 2 kg | on a node | — | Joins two rigid links; `W` swings the arm 90° (up to 1200 N·m, 3 rad/s) and back; holds its angle otherwise |
 | Balloon | 40 | 0.3 kg | on a node | — | Pulls the node up with 130 N (about 13 kg) and drags in the air with −0.6·\|v\|·v; one per node |
 | Gyro | 90 | 4 kg | on a rigid link | — | Turns its link back to its build angle at up to 3 rad/s with up to 300 N·m; draws \|torque × spin\|; limp with an empty battery |
 | Ballast | 5 / unit | 10 kg / unit | on a node | — | At most 5 units per node |
-| Battery pack | 40 / pack | 20 kg / pack | on a node (not the core, not with ballast) | — | +150 kJ each, about 97 m more range on distance alone; at most 2 per node. Fuel boxes refill packs too |
+| Battery pack | 40 / pack | 20 kg / pack | on a node (not the core, not with ballast) | — | +150 kJ each; at most 2 per node, a block of about 37 × 44 cm (49 × 60 cm with two). Fuel boxes refill packs too |
 
 **Wheel sizes.** Click a wheel again with its tool to cycle S → M → L. Motor torque and top
 spin rate are the same for every size, so big wheels are faster and climb steps more easily
@@ -87,11 +87,13 @@ grips with friction 0.9, ice sheets 0.1 and the bottom of a mud pit 0.4 (`Terrai
   the air (it shows stress from 85% of that) and snaps after 0.6 s over it; time under the
   limit heals the flutter at the same rate.
 - The battery is shared and holds 300 kJ, plus 150 kJ per battery pack. Every metre of new
-  forward progress costs 300 kJ / 195 m ≈ 1.54 kJ, so the built-in battery never lasts
-  195 m (fuel boxes are at least 200 m apart three gaps on). Motors,
-  hinges and gyros also draw |torque × relative angular speed|, pistons |force × extension
-  speed|. A motor wheel under throttle also draws 0.15 × max torque × |throttle × spin|, grip
-  or no grip. Rockets carry their own fuel but need charge to light. With an empty battery,
+  forward progress costs 300 kJ / 300 m = 1 kJ. A motor wheel under throttle also draws
+  0.3 × size scale × max torque × |throttle × spin|, grip or no grip, where the size scale
+  is the wheel's mass scale (0.55 small, 1 medium, 1.9 large): rolling, that is about
+  0.17 / 0.3 / 0.37 kJ per metre per motor. Motors, hinges and gyros also draw |torque ×
+  relative angular speed|, pistons |force × extension speed|. With motors running, a full
+  built-in battery falls short of 200 m, the least three gaps between fuel boxes span, so
+  at most one box can be skipped. Rockets carry their own fuel but need charge to light. With an empty battery,
   pistons and hinges lock where they are.
 - Build area: x ∈ [−4, 4] m, y ∈ [0, 4] m.
 - Wheels may extend below y = 0 (the ground line is only a reference).

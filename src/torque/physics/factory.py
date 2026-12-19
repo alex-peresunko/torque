@@ -45,7 +45,9 @@ class VehicleFactory:
     def node_radius(self, is_core: bool, ballast: int, batteries: int = 0) -> float:
         if is_core:
             return self.catalog.core.radius
-        return self.catalog.node.radius + 0.03 * (ballast + batteries)
+        if batteries:
+            return self.catalog.battery_pack.radius_for(batteries)
+        return self.catalog.node.radius + 0.03 * ballast
 
     def lowest_point(self, design: VehicleDesign) -> float:
         """Lowest y of any part in design space (wheels included)."""
@@ -454,5 +456,6 @@ class VehicleFactory:
             part.motor = motor
             part.max_torque = cat.motor_wheel.max_torque
             part.max_rate = cat.motor_wheel.max_rate
-            part.spin_draw = cat.motor_wheel.spin_draw
+            # a bigger wheel carries a bigger, thirstier motor (same push, more draw)
+            part.spin_draw = cat.motor_wheel.spin_draw * cat.wheel_sizes[wheel.size].mass_scale
         return part

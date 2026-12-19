@@ -10,7 +10,7 @@ import pygame
 
 from torque.config import GameRules
 from torque.domain.daily import daily_seed, today
-from torque.domain.design import LinkKind, VehicleDesign
+from torque.domain.design import LinkKind, VehicleDesign, WheelKind
 from torque.domain.parts import Catalog
 from torque.domain.persistence import PersistenceError
 from torque.domain.sharing import Challenge, SharingError, decode_any, encode_design
@@ -72,10 +72,16 @@ def weight_row(design: VehicleDesign, catalog: Catalog, gravity: float) -> list[
 
 
 def battery_row(design: VehicleDesign, catalog: Catalog, rules: GameRules) -> list[tuple[str, str]]:
-    """Total charge and how far it lasts on distance alone (motors shorten it)."""
+    """Total charge and the most it can last: the distance drain plus each motor's draw at
+    full throttle (rolling, no slip); the work the motors do shortens it further."""
     capacity = design.battery_capacity(rules.battery_capacity_j, catalog)
-    reach = capacity / rules.battery_capacity_j * rules.battery_range_m
-    return [("Battery", f"{capacity / 1000:.0f} kJ, under {reach:.0f} m")]
+    per_m = rules.battery_capacity_j / rules.battery_range_m
+    spec = catalog.motor_wheel
+    for w in design.wheels:
+        if w.kind is WheelKind.MOTOR:
+            size = catalog.wheel_sizes[w.size]
+            per_m += spec.spin_draw * size.mass_scale * spec.max_torque / size.radius
+    return [("Battery", f"{capacity / 1000:.0f} kJ, under {capacity / per_m:.0f} m")]
 
 
 def wing_row(design: VehicleDesign, catalog: Catalog) -> list[tuple[str, str]]:

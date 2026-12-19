@@ -31,12 +31,13 @@ class GameRules:
     """Share of the battery a fuel box restores (capped at full)."""
     fuel_pickup_radius_m: float = 1.0
     """How close a part of the vehicle must come to a fuel box to take it."""
-    battery_range_m: float = 195.0
-    """Forward distance the built-in battery lasts on its own, before any motor work.
+    battery_range_m: float = 300.0
+    """Forward distance the built-in battery lasts on distance drain alone.
 
-    Shorter than any three gaps between fuel boxes (at least 200 m), so a vehicle can
-    skip at most one box; motor work shortens the range further. Battery packs (heavy)
-    stretch it.
+    Every motor wheel under throttle draws on top (more for big wheels), along with the
+    work it does, so with motors running a full battery falls short of any three gaps
+    between fuel boxes (at least 200 m): a vehicle can skip at most one box. Battery
+    packs (heavy) stretch it.
     """
 
 

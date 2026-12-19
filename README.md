@@ -158,11 +158,12 @@ lighten itself.
 
 **Fuel boxes** (green battery crates) sit just past every zone sign. Drive any part of the
 vehicle through one to refill the battery to full; the HUD shows how far the next one is.
-The battery runs down fast: every metre gained costs charge whatever moves you, and running
-motors draw more on top, even when the wheels spin without grip in mud, on ice or in the air.
+The battery runs down fast: every metre gained costs charge whatever moves you, and each
+running motor draws more on top, even when its wheel spins without grip in mud, on ice or in
+the air. Big wheels carry thirstier motors: fast, but they eat the range.
 A full battery never lasts past the second box ahead, so you can skip one box at most, and
 only a lean vehicle on an easy stretch manages even that. **Battery packs** stretch the range
-(+150 kJ, about 97 m each) but weigh 20 kg apiece, so the motors work harder; the build panel
+(+150 kJ each) but weigh 20 kg apiece, so the motors work harder; the build panel
 shows the total charge and the most it can last.
 
 ## Playing with friends

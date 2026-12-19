@@ -8,7 +8,8 @@ from tests.factories import make_buggy
 from tests.integration.sim import FLAT, make_sim
 from tests.integration.test_rockets import _rocket_sled
 from torque.config import Config, GameRules
-from torque.domain.parts import DEFAULT_CATALOG
+from torque.domain.design import VehicleDesign, WheelKind
+from torque.domain.parts import DEFAULT_CATALOG, WheelSize
 from torque.physics.session import RunSession
 
 CFG = Config(terrain=FLAT)
@@ -80,3 +81,33 @@ def test_battery_packs_stretch_the_range() -> None:
             session.step()
         runs.append(session.distance)
     assert runs[1] > runs[0] * 1.5
+
+
+def _per_metre(design: VehicleDesign, seconds: float = 6.0) -> float:
+    """Joules the design uses per metre driven over flat ground, no refills."""
+    session = RunSession(design, seed=1, config=CFG)
+    session.fuel.collect = lambda points: []  # type: ignore[method-assign]
+    session.run_for(seconds)
+    v = session.vehicle
+    return (v.battery_capacity_j - v.energy_j) / session.distance
+
+
+def _with_wheels(size: WheelSize, motors: int) -> VehicleDesign:
+    d = make_buggy(motors=False)
+    for i, wheel in enumerate(d.wheels):
+        wheel.size = size
+        if i < motors:
+            wheel.kind = WheelKind.MOTOR
+    return d
+
+
+def test_every_extra_motor_drains_more() -> None:
+    one = _per_metre(_with_wheels(WheelSize.MEDIUM, 1))
+    two = _per_metre(_with_wheels(WheelSize.MEDIUM, 2))
+    assert two > one * 1.1
+
+
+def test_a_bigger_wheel_carries_a_thirstier_motor() -> None:
+    small = _per_metre(_with_wheels(WheelSize.SMALL, 2))
+    large = _per_metre(_with_wheels(WheelSize.LARGE, 2))
+    assert large > small * 1.1

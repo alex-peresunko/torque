@@ -318,9 +318,10 @@ class MotorWheelSpec:
     friction: float = 1.0
     max_torque: float = 450.0
     max_rate: float = 14.0
-    spin_draw: float = 0.15
+    spin_draw: float = 0.3
     """Under throttle the motor draws this share of max torque times its spin, on top of
-    the work it does: wheels spinning without grip (air, ice, mud) still use charge."""
+    the work it does: wheels spinning without grip (air, ice, mud) still use charge. Scaled
+    by the wheel's size (its mass scale), so big wheels are fast but thirsty."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -389,6 +390,13 @@ class BatteryPackSpec:
     capacity_j: float = 150_000.0
     """Half the built-in battery per pack."""
     max_units: int = 2
+    radius: float = 0.22
+    """Size of the node carrying one pack (a block about 37 by 44 cm)."""
+    radius_per_extra: float = 0.08
+    """How much each further pack on the node adds to that."""
+
+    def radius_for(self, units: int) -> float:
+        return self.radius + self.radius_per_extra * (units - 1)
 
 
 @dataclass(frozen=True, slots=True)
