@@ -295,11 +295,12 @@ class RunSession:
         self._undo_tunnelling(before)
         self.vehicle.after_step(self.world.dt)
         self.steps += 1
+        x = self.vehicle.position[0]
+        self._use_range(x)
+        self._max_x = max(self._max_x, x)
         self._collect_fuel()
         self._weather_sky()
         self._hold_breath()
-        x = self.vehicle.position[0]
-        self._max_x = max(self._max_x, x)
         self.terrain.update(x)
         self.obstacles.update(x, self.world.time)
         self._evaluate_end()
@@ -476,6 +477,18 @@ class RunSession:
         """Return and clear the lightning strikes since the last call (for sound, effects)."""
         strikes, self.strikes = self.strikes, []
         return strikes
+
+    def _use_range(self, x: float) -> None:
+        """New forward distance costs charge on top of motor work (``battery_range_m``).
+
+        Charged by the core's forward speed, so faster progress drains faster; capped by the
+        new ground actually gained, so rolling back and forth costs nothing extra.
+        """
+        if x <= self._max_x or self.rules.battery_range_m <= 0.0:
+            return
+        gained = min(x - self._max_x, max(0.0, self.vehicle.velocity[0]) * self.world.dt)
+        if gained > 0.0:
+            self.vehicle.drain(gained / self.rules.battery_range_m)
 
     def _collect_fuel(self) -> None:
         taken = self.fuel.collect(self.vehicle.part_positions())

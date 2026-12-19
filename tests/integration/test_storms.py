@@ -9,8 +9,9 @@ from torque.physics.session import RunSession
 from torque.physics.storms import StormCloud, Strike, TargetKind
 
 SEED = 7
-PATIENT = Config(rules=GameRules(stuck_window_s=60.0))
-"""Held still under a cloud, a vehicle must not count as stuck."""
+PATIENT = Config(rules=GameRules(stuck_window_s=60.0, battery_range_m=0.0))
+"""Held still under a cloud, a vehicle must not count as stuck; with no distance drain, only
+lightning and motors use the battery."""
 
 
 def _kite() -> VehicleDesign:
@@ -69,4 +70,4 @@ def test_a_buggy_driving_under_a_storm_is_never_struck() -> None:
         targets |= {s.target for s in session.take_strikes()}
     assert TargetKind.GROUND in targets
     assert targets == {TargetKind.GROUND}
-    assert session.vehicle.energy_fraction > 0.9
+    assert session.vehicle.energy_fraction > 0.75  # motors only: a strike burns 0.2+

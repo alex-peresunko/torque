@@ -452,4 +452,5 @@ class VehicleFactory:
             part.motor = motor
             part.max_torque = cat.motor_wheel.max_torque
             part.max_rate = cat.motor_wheel.max_rate
+            part.spin_draw = cat.motor_wheel.spin_draw
         return part

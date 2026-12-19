@@ -317,6 +317,9 @@ class MotorWheelSpec:
     friction: float = 1.0
     max_torque: float = 450.0
     max_rate: float = 14.0
+    spin_draw: float = 0.15
+    """Under throttle the motor draws this share of max torque times its spin, on top of
+    the work it does: wheels spinning without grip (air, ice, mud) still use charge."""
 
 
 @dataclass(frozen=True, slots=True)

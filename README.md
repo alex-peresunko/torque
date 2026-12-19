@@ -141,8 +141,8 @@ lose lift from 15 m above the ground and have none at 40 m, so every wing has a 
 
 **Rockets** are one-shot solid boosters. Each press of `Space` lights the next one, in the
 numbered order you placed them; it pushes 500 N for 2.5 s and burns out, and stays on as a
-charred tube. Press again while one burns to light another alongside it. They take nothing
-from the battery, and fuel boxes don't refill them: the rockets you built with are all you get,
+charred tube. Press again while one burns to light another alongside it. Their igniter needs
+a charged battery, but the burn takes nothing from it, and fuel boxes don't refill them: the rockets you built with are all you get,
 so save them for the gap you can't drive over. The HUD shows how many are left.
 
 **Storm clouds** hang 5.5–8 m over some zones (always one in the first Rock Field, never in
@@ -157,9 +157,11 @@ everything else, but a low flock can reach the balloons of a car that only uses 
 lighten itself.
 
 **Fuel boxes** (green battery crates) sit just past every zone sign. Drive any part of the
-vehicle through one to refill the battery to full; the HUD shows how far the next one is. An
-efficient vehicle reaches each box with energy to spare, so only a wasteful one (pistons,
-heavy ballast) runs dry.
+vehicle through one to refill the battery to full; the HUD shows how far the next one is.
+The battery runs down fast: every metre gained costs charge whatever moves you, and running
+motors draw more on top, even when the wheels spin without grip in mud, on ice or in the air.
+A full battery never lasts past the second box ahead, so you can skip one box at most, and
+only a lean vehicle on an easy stretch manages even that.
 
 ## Playing with friends
 

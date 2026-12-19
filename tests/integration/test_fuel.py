@@ -8,13 +8,15 @@ from torque.game.audio.run_sounds import RunSounds
 from torque.physics.replay import replay
 from torque.physics.session import EndReason, RunSession
 
-SMALL = 5_000.0
-"""A battery that gets the test buggy past the first box but not much further."""
+SMALL = 30_000.0
+"""A battery that gets the test buggy past the first box but not much further (motor
+work only: no distance drain, so the numbers stay put)."""
 
 
 def _config(refill: float) -> Config:
     return Config(
-        terrain=FLAT, rules=GameRules(battery_capacity_j=SMALL, fuel_refill_fraction=refill)
+        terrain=FLAT,
+        rules=GameRules(battery_capacity_j=SMALL, fuel_refill_fraction=refill, battery_range_m=0.0),
     )
 
 

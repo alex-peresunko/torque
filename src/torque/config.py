@@ -31,6 +31,12 @@ class GameRules:
     """Share of the battery a fuel box restores (capped at full)."""
     fuel_pickup_radius_m: float = 1.0
     """How close a part of the vehicle must come to a fuel box to take it."""
+    battery_range_m: float = 195.0
+    """Forward distance a full battery lasts on its own, before any motor work.
+
+    Shorter than any three gaps between fuel boxes (at least 200 m), so a vehicle can
+    skip at most one box; motor work shortens the range further.
+    """
 
 
 @dataclass(frozen=True, slots=True)

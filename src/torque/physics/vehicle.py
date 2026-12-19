@@ -189,6 +189,9 @@ class WheelPart:
     motor: pymunk.SimpleMotor | None = None
     max_torque: float = 0.0
     max_rate: float = 0.0
+    spin_draw: float = 0.0
+    """Share of full power (max torque times spin) the motor draws while it turns under
+    throttle, whether the tyre grips or not."""
     break_force: float = float("inf")
     tyre: pymunk.DampedSpring | None = None
     """Zero-length damped spring from the node to the wheel centre."""
@@ -323,7 +326,7 @@ class Vehicle:
         self._apply_motor_commands()
 
     def drain(self, fraction: float) -> None:
-        """Burn ``fraction`` of the battery's capacity (a lightning strike), down to empty."""
+        """Burn ``fraction`` of the battery's capacity (distance, lightning), down to empty."""
         self.energy_j = max(0.0, self.energy_j - fraction * self.battery_capacity_j)
         self._apply_motor_commands()
 
@@ -420,9 +423,10 @@ class Vehicle:
         self._apply_motor_commands()
 
     def ignite_next(self) -> ThrusterPart | None:
-        """Light the next unused rocket; returns it, or None if none are left."""
+        """Light the next unused rocket; returns it, or None if none are left or the
+        battery is flat (the igniter needs a spark)."""
         ready = self.rockets_ready()
-        if not ready:
+        if not ready or not self.has_energy:
             return None
         rocket = ready[0]
         rocket.lit = True
@@ -751,6 +755,8 @@ class Vehicle:
             torque = m.impulse / dt
             omega = w.body.angular_velocity - m.a.angular_velocity
             used += abs(torque * omega) * dt
+            # a spinning motor draws current even when the tyre slips or is in the air
+            used += w.spin_draw * w.max_torque * abs(self.throttle * omega) * dt
         for h in self.hinges.values():
             if h.active:
                 omega = h.motor.b.angular_velocity - h.motor.a.angular_velocity

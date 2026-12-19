@@ -15,7 +15,7 @@ for tuning.
 | Wing | 15 / m | 1 kg/m | 0.5–3.0 m | 5 kN per pin; snaps after 0.6 s over its top speed | Rigid plate with air force −k·L·(v·n)·\|v\|·n, k = 8 N·s²/m³, plus skin drag 0.005·k·L·\|v\|²; stalls past 15°; top speed 43 − 6·L m/s (see Air) |
 | Skid | 12 / m | 3 kg/m | 0.3–3.0 m | 9 kN per pin | Thick rigid plate, friction 0.15: slides over rocks and ledges |
 | Wheel | 30 | 3 kg | r 0.45 m | 15 kN axle | Free spinning; friction 1.0. Prices are for size M (see below) |
-| Motor wheel | 80 | 5 kg | r 0.45 m | 15 kN axle | Up to 450 N·m torque, up to 14 rad/s; needs a beam, wing or skid on its node |
+| Motor wheel | 80 | 5 kg | r 0.45 m | 15 kN axle | Up to 450 N·m torque, up to 14 rad/s; draws charge while spinning under throttle, even without grip; needs a beam, wing or skid on its node |
 | Thruster | 60 | 3 kg | on a rigid link | — | One-shot solid rocket: `Space` lights the next one in placing order; it pushes 500 N along its link for 2.5 s, then is spent. No battery |
 | Motor hinge | 70 | 2 kg | on a node | — | Joins two rigid links; `W` swings the arm 90° (up to 1200 N·m, 3 rad/s) and back; holds its angle otherwise |
 | Balloon | 40 | 0.3 kg | on a node | — | Pulls the node up with 130 N (about 13 kg) and drags in the air with −0.6·\|v\|·v; one per node |
@@ -85,8 +85,11 @@ grips with friction 0.9, ice sheets 0.1 and the bottom of a mud pit 0.4 (`Terrai
   to 40 m above the ground (thin air). A wing of span L flutters above 43 − 6·L m/s through
   the air (it shows stress from 85% of that) and snaps after 0.6 s over it; time under the
   limit heals the flutter at the same rate.
-- The battery is shared and holds 300 kJ. Motors, hinges and gyros draw |torque × relative
-  angular speed|, pistons |force × extension speed|. Rockets carry their own fuel. With an
-  empty battery, pistons and hinges lock where they are.
+- The battery is shared and holds 300 kJ. Every metre of new forward progress costs 1/195 of
+  it, so it never lasts 195 m (fuel boxes are at least 200 m apart three gaps on). Motors,
+  hinges and gyros also draw |torque × relative angular speed|, pistons |force × extension
+  speed|. A motor wheel under throttle also draws 0.15 × max torque × |throttle × spin|, grip
+  or no grip. Rockets carry their own fuel but need charge to light. With an empty battery,
+  pistons and hinges lock where they are.
 - Build area: x ∈ [−4, 4] m, y ∈ [0, 4] m.
 - Wheels may extend below y = 0 (the ground line is only a reference).
