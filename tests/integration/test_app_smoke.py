@@ -127,9 +127,8 @@ def test_creative_parts_build_draw_and_run(app: App, monkeypatch: pytest.MonkeyP
     build.handle_event(key(pygame.K_RETURN))
     run = app.scene
     assert isinstance(run, RunScene)
-    held = {pygame.K_SPACE}
-    monkeypatch.setattr(pygame.key, "get_pressed", lambda: _Keys(held))
     run.handle_event(key(pygame.K_w))
+    run.handle_event(key(pygame.K_SPACE))  # light the first rocket
     frame(app, 60)
     vehicle = run.session.vehicle
     assert vehicle.actuators_on

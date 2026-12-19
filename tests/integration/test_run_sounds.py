@@ -79,18 +79,18 @@ def test_a_vehicle_without_motors_has_no_engine() -> None:
     assert audio.played == ["start"]
 
 
-def test_thrust_loop_follows_the_key() -> None:
+def test_thrust_loop_plays_while_a_rocket_burns_and_it_fizzles_out() -> None:
     audio = Recorder()
     design = make_buggy()
     design.add_thruster(design.links[0].id, design.links[0].b)
     session = RunSession(design, 1, CFG)
     sounds = RunSounds(audio, session)
-    session.set_thrust(True)
+    session.ignite()
     _drive(session, sounds, 0.5)
     assert audio.loops["thrust"] > 0.5
-    session.set_thrust(False)
-    _drive(session, sounds, 1.0)
+    _drive(session, sounds, DEFAULT_CATALOG.thruster.burn_s)
     assert audio.loops["thrust"] == 0.0
+    assert "fizzle" in audio.played
 
 
 def test_breaking_snaps_and_crashing_ends_with_a_crash() -> None:

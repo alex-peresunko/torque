@@ -1294,16 +1294,16 @@ def paint_thruster(
     toward_b: bool,
     firing: bool = False,
     flicker: float = 0.0,
-    heat: float = 0.0,
-    overheated: bool = False,
-) -> None:
+    spent: bool = False,
+) -> Point:
     """A small rocket at the middle of link ``a``-``b``, nose toward the end it pushes to.
 
-    It glows red as it heats up; overheated, it smokes instead of firing."""
+    Its nozzle glows while it burns; once burnt out it is a charred, empty tube. Returns
+    where a number tag beside it goes."""
     dx, dy = b[0] - a[0], b[1] - a[1]
     length = math.hypot(dx, dy)
     if length < 2:
-        return
+        return a
     ux, uy = (dx / length, dy / length) if toward_b else (-dx / length, -dy / length)
     nx, ny = -uy, ux
     mid = ((a[0] + b[0]) / 2, a[1] / 2 + b[1] / 2)
@@ -1313,7 +1313,7 @@ def paint_thruster(
         return (mid[0] + ux * along + nx * side, mid[1] + uy * along + ny * side)
 
     tail = -half_len
-    fin = theme.ROCKET_DARK
+    fin = theme.SPENT_DARK if spent else theme.ROCKET_DARK
     for side in (1, -1):
         canvas.polygon(
             [
@@ -1339,23 +1339,9 @@ def paint_thruster(
         at(tail, -half_w * 0.8),
         at(tail + size * 0.3, -half_w * 0.5),
     ]
-    glow = max(0.0, (heat - 0.35) / 0.65)
-    canvas.polygon(nozzle, theme.lerp_color(theme.NOZZLE, theme.HOT_METAL, glow))
-    if glow > 0.0:
-        canvas.glow(
-            at(tail + size * 0.15, 0.0),
-            max(2, round(size * 0.9)),
-            theme.HOT_METAL,
-            round(140 * glow),
-        )
-    if overheated:
-        for i in range(3):
-            drift = (flicker + i / 3) % 1.0
-            canvas.circle(
-                at(tail - size * (0.4 + 1.2 * drift), half_w * (0.6 * drift)),
-                max(2.0, size * (0.25 + 0.35 * drift)),
-                (*theme.SMOKE, round(150 * (1.0 - drift))),
-            )
+    canvas.polygon(nozzle, theme.HOT_METAL if firing else theme.NOZZLE)
+    if firing:
+        canvas.glow(at(tail + size * 0.15, 0.0), max(2, round(size * 0.9)), theme.HOT_METAL, 140)
     body = [
         at(tail + size * 0.3, half_w),
         at(half_len * 0.45, half_w),
@@ -1363,7 +1349,7 @@ def paint_thruster(
         at(half_len * 0.45, -half_w),
         at(tail + size * 0.3, -half_w),
     ]
-    canvas.polygon(body, theme.lerp_color(theme.ROCKET_DARK, theme.HOT_METAL, 0.6 * glow))
+    canvas.polygon(body, theme.SPENT_DARK if spent else theme.ROCKET_DARK)
     inner = [
         at(tail + size * 0.38, half_w * 0.7),
         at(half_len * 0.42, half_w * 0.7),
@@ -1371,15 +1357,28 @@ def paint_thruster(
         at(half_len * 0.42, -half_w * 0.7),
         at(tail + size * 0.38, -half_w * 0.7),
     ]
-    canvas.polygon(inner, theme.ROCKET)
+    canvas.polygon(inner, theme.SPENT if spent else theme.ROCKET)
     canvas.polygon(
         [
             at(half_len * 0.45, half_w * 0.7),
             at(half_len * 0.82, 0.0),
             at(half_len * 0.45, -half_w * 0.7),
         ],
-        theme.ROCKET_NOSE,
+        theme.SPENT_DARK if spent else theme.ROCKET_NOSE,
     )
+    return at(0.0, -(half_w * 1.9 + 6))
+
+
+def paint_rocket_tag(
+    canvas: Canvas, font: pygame.font.Font, at: Point, number: int, *, used: bool = False
+) -> None:
+    """A rocket's place in the lighting order: a small numbered disc, dimmed once used."""
+    w, h = font.size(str(number))
+    radius = max(w, h) / 2 + 3
+    fill = theme.BUTTON if used else theme.ROCKET_NOSE
+    canvas.circle(at, radius, fill, outline=theme.ROCKET_DARK, outline_width=1)
+    color = theme.TEXT_FAINT if used else theme.ROCKET_DARK
+    canvas.text(font, str(number), at, color, anchor="center")
 
 
 def paint_hinge(
@@ -1573,7 +1572,11 @@ def draw_vehicle(
     camera: Camera,
     vehicle: Vehicle,
     height: HeightFn | None = None,
+    *,
+    font: pygame.font.Font | None = None,
 ) -> None:
+    """The vehicle as it is now; with ``font``, numbered tags on its rockets when it has
+    more than one."""
     zoom = _zoom(camera.ppm, 60.0)
     _draw_vehicle_balloons(canvas, camera, vehicle)
     if height is not None:
@@ -1625,7 +1628,7 @@ def draw_vehicle(
         link = vehicle.links[t.link_id]
         if link.shape is None or link.body is None or link.broken:
             continue
-        paint_thruster(
+        tag = paint_thruster(
             canvas,
             camera.world_to_screen(*link.body.local_to_world(link.shape.a)),
             camera.world_to_screen(*link.body.local_to_world(link.shape.b)),
@@ -1633,9 +1636,10 @@ def draw_vehicle(
             toward_b=t.direction > 0,
             firing=t.firing,
             flicker=flicker,
-            heat=t.heat,
-            overheated=t.overheated,
+            spent=t.spent,
         )
+        if font is not None and len(vehicle.thrusters) > 1:
+            paint_rocket_tag(canvas, font, tag, t.number, used=t.lit)
 
     _draw_vehicle_gyros(canvas, camera, vehicle)
 
@@ -1717,6 +1721,7 @@ def draw_design(
     bad_links: Collection[int] = (),
     hover_node: int | None = None,
     selected_node: int | None = None,
+    font: pygame.font.Font | None = None,
 ) -> None:
     zoom = _zoom(camera.ppm, 60.0)
     balloons: list[tuple[int, Point, Point]] = []
@@ -1755,16 +1760,18 @@ def draw_design(
                 rest_px=camera.scale(design.link_length(link)),
             )
 
-    for t in design.thrusters:
+    for number, t in enumerate(design.thrusters, start=1):
         link = design.link(t.link)
         a, b = design.node(link.a), design.node(link.b)
-        paint_thruster(
+        tag = paint_thruster(
             canvas,
             camera.world_to_screen(a.x, a.y),
             camera.world_to_screen(b.x, b.y),
             max(8.0, camera.scale(_THRUSTER_HALF_M)),
             toward_b=t.toward == link.b,
         )
+        if font is not None and len(design.thrusters) > 1:
+            paint_rocket_tag(canvas, font, tag, number)
 
     for g in design.gyros:
         link = design.link(g.link)

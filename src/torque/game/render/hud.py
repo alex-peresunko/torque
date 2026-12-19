@@ -39,13 +39,9 @@ _WIND_PILL_MS = 3.0
 """Show the wind badge once the wind at the driver is at least this strong (m/s)."""
 _WIND_STRONG_MS = 8.0
 """The badge turns to a warning from this wind speed (m/s)."""
-_HEAT_PILL = 0.1
-"""Show the rocket's heat once it is at least this hot."""
-_HEAT_HOT = 0.7
-"""The rocket badge turns to a warning from this heat."""
 _THIN_AIR_SHARE = 0.9
 """Show the thin-air badge once wings have less than this share of their lift."""
-THRUST_HINT = ("Space", "thrust")
+THRUST_HINT = ("Space", "light rocket")
 ACTUATE_HINT = ("W", "pistons / hinges")
 
 
@@ -261,18 +257,16 @@ def _status_pills(session: RunSession) -> list[Pill]:
 
 
 def _rocket_pill(vehicle: Vehicle) -> Pill | None:
-    """The rocket badge: firing, its heat once it warms up, or overheated."""
-    heat = vehicle.rocket_heat
-    if vehicle.rocket_overheated:
-        return f"ROCKET OVERHEATED {heat * 100:.0f}%", theme.ERROR
-    firing = any(t.firing for t in vehicle.thrusters.values())
-    if heat < _HEAT_PILL:
-        return ("THRUST", theme.FLAME_OUTER) if firing else None
-    if firing:
-        tint: theme.Color | None = theme.WARN if heat >= _HEAT_HOT else theme.FLAME_OUTER
-    else:
-        tint = None
-    return f"{'THRUST' if firing else 'ROCKET'} HEAT {heat * 100:.0f}%", tint
+    """The rocket badge: how many are left, and how much of a burning one."""
+    if not vehicle.thrusters:
+        return None
+    left = len(vehicle.rockets_ready())
+    total = len(vehicle.thrusters)
+    burning = vehicle.rockets_burning
+    if burning:
+        fuel = max(t.burn_left for t in burning)
+        return f"BURNING {fuel:.1f} s  ·  ROCKETS {left}/{total}", theme.FLAME_OUTER
+    return f"ROCKETS {left}/{total}", (theme.ERROR if left == 0 else None)
 
 
 def _wind_speed(vehicle: Vehicle) -> float:

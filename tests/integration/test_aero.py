@@ -1,16 +1,13 @@
-"""Air physics in flight: drag, rocket heat, wing flutter and thin air."""
-
-import pytest
+"""Air physics in flight: drag, wing flutter and thin air."""
 
 from tests.integration.sim import Sim, make_sim
 from torque.domain.design import LinkKind, VehicleDesign
 from torque.domain.parts import DEFAULT_CATALOG
 from torque.physics.wind import LIFT_GONE_M, AirFlow
 
-ROCKET = DEFAULT_CATALOG.thruster
-
 
 def _sled() -> tuple[VehicleDesign, int, int]:
+    """A skid plate with the core on it; returns the design, the plate and its end b."""
     d = VehicleDesign(name="sled")
     a, b = d.add_node(-1.0, 0.1), d.add_node(1.0, 0.1)
     core = d.add_node(0.0, 0.45, is_core=True)
@@ -34,41 +31,6 @@ def _throw(sim: Sim, vx: float) -> None:
     for body in sim.world.space.bodies:
         if body.body_type == body.DYNAMIC:
             body.velocity = (vx, 0.0)
-
-
-def test_rocket_overheats_cuts_out_and_fires_again_once_cool() -> None:
-    design, base, b = _sled()
-    design.add_thruster(base, b)
-    sim = make_sim(design)
-    rocket = next(iter(sim.vehicle.thrusters.values()))
-    sim.vehicle.set_thrust(True)
-    sim.run(ROCKET.burn_s - 0.2)
-    assert rocket.firing and not rocket.overheated
-    sim.run(0.4)
-    assert rocket.overheated and not rocket.firing
-    assert sim.vehicle.rocket_overheated
-    used = sim.vehicle.battery_capacity_j - sim.vehicle.energy_j
-    assert used == pytest.approx(ROCKET.power_w * ROCKET.burn_s, rel=0.02)  # no drain while off
-
-    cool = ROCKET.cool_s * (1.0 - ROCKET.restart_heat)
-    sim.run(cool - 0.3)
-    assert not rocket.firing  # still cooling, though the key is held
-    sim.run(0.5)
-    assert rocket.firing and not rocket.overheated
-
-
-def test_a_resting_rocket_cools_down() -> None:
-    design, base, b = _sled()
-    design.add_thruster(base, b)
-    sim = make_sim(design)
-    rocket = next(iter(sim.vehicle.thrusters.values()))
-    sim.vehicle.set_thrust(True)
-    sim.run(2.0)
-    hot = rocket.heat
-    assert hot == pytest.approx(2.0 / ROCKET.burn_s, abs=0.02)
-    sim.vehicle.set_thrust(False)
-    sim.run(2.0)
-    assert rocket.heat == pytest.approx(hot - 2.0 / ROCKET.cool_s, abs=0.02)
 
 
 def test_air_drag_slows_a_fast_vehicle() -> None:

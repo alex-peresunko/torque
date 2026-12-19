@@ -81,8 +81,8 @@ def test_thruster_needs_rigid_link_and_an_end() -> None:
     d, a, b, lk = _pair(LinkKind.BEAM)
     t = d.add_thruster(lk, b)
     assert d.thruster_on(lk) == t
-    assert d.cost() == 10 + 10 + 120
-    d.add_thruster(lk, a)  # replaces
+    assert d.cost() == 10 + 10 + DEFAULT_CATALOG.thruster.cost
+    d.add_thruster(lk, a)  # replaces, keeping its place
     assert len(d.thrusters) == 1 and d.thrusters[0].toward == a
     with pytest.raises(DesignError):
         d.add_thruster(lk, 999)

@@ -222,19 +222,14 @@ class SkidSpec:
 
 @dataclass(frozen=True, slots=True)
 class ThrusterSpec:
-    """A rocket on a rigid link, pushing along it while the thrust key is held."""
+    """A one-shot solid rocket on a rigid link. The thrust key lights the next unused one;
+    it pushes along its link until it burns out, and stays on as a spent tube."""
 
-    cost: int = 120
+    cost: int = 60
     mass: float = 3.0
-    force: float = 900.0
-    power_w: float = 25_000.0
-    """Battery drain while firing."""
-    burn_s: float = 4.0
-    """Seconds of firing that heat a cold rocket until it overheats and cuts out."""
-    cool_s: float = 6.0
-    """Seconds for a fully hot rocket to cool down while idle."""
-    restart_heat: float = 0.3
-    """An overheated rocket fires again once it has cooled to this share of its heat."""
+    force: float = 500.0
+    burn_s: float = 2.5
+    """How long one rocket burns once lit. Solid fuel: it takes nothing from the battery."""
 
 
 @dataclass(frozen=True, slots=True)

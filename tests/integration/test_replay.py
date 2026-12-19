@@ -1,5 +1,7 @@
 from tests.factories import make_buggy
 from torque.config import Config
+from torque.domain.design import VehicleDesign
+from torque.domain.inputs import InputKind
 from torque.domain.sharing import Challenge, decode_challenge, encode_challenge
 from torque.physics.replay import ReplayDriver, replay, verify
 from torque.physics.session import RunSession
@@ -8,16 +10,24 @@ CFG = Config()
 SEED = 4242
 
 
+def _rocket_buggy() -> VehicleDesign:
+    design = make_buggy()
+    for link in design.links[:2]:
+        design.add_thruster(link.id, link.b)
+    return design
+
+
 def _scripted_run() -> RunSession:
     """A run with every kind of input, on hilly terrain."""
-    session = RunSession(make_buggy(), SEED, CFG)
+    session = RunSession(_rocket_buggy(), SEED, CFG)
     session.toggle_throttle_mode()
     for i in range(30 * 120):
         if session.is_over:
             break
         phase = (i // 90) % 4
         session.set_manual_throttle((1.0, 1.0, 0.0, -0.5)[phase])
-        session.set_thrust(phase == 1)
+        if i in (200, 900):
+            session.ignite()
         if i == 600:
             session.toggle_actuators()
         if i == 25 * 120:
@@ -29,7 +39,6 @@ def _scripted_run() -> RunSession:
 def test_inputs_are_recorded_only_on_change() -> None:
     session = RunSession(make_buggy(), SEED, CFG)
     session.set_manual_throttle(0.0)
-    session.set_thrust(False)
     assert session.inputs == []
     session.set_manual_throttle(1.0)
     session.set_manual_throttle(1.0)
@@ -44,7 +53,8 @@ def test_inputs_are_recorded_only_on_change() -> None:
 def test_replay_reproduces_a_recorded_run_exactly() -> None:
     live = _scripted_run()
     assert live.result is not None
-    again = replay(make_buggy(), SEED, live.inputs, CFG)
+    assert sum(e.kind is InputKind.IGNITE for e in live.inputs) == 2
+    again = replay(_rocket_buggy(), SEED, live.inputs, CFG)
     assert again == live.result
 
 
@@ -66,7 +76,7 @@ def test_replay_stops_at_the_time_cap() -> None:
 def _challenge(session: RunSession, distance: float | None = None) -> Challenge:
     assert session.result is not None
     return Challenge(
-        design=make_buggy(),
+        design=_rocket_buggy(),
         seed=SEED,
         distance_m=session.result.distance_m if distance is None else distance,
         time_s=session.result.time_s,

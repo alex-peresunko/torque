@@ -120,14 +120,13 @@ def test_thrust_and_actuator_controls_reach_the_vehicle() -> None:
     top = design.links[0]
     design.add_thruster(top.id, top.b)
     session = RunSession(design, seed=1, config=CFG)
-    session.set_thrust(True)
+    assert session.ignite()
     assert session.toggle_actuators()
     session.run_for(0.5)
-    assert session.vehicle.thrust and session.vehicle.actuators_on
+    assert session.vehicle.actuators_on
     assert any(t.firing for t in session.vehicle.thrusters.values())
+    assert not session.ignite()  # its only rocket is already lit
     session.abort()
-    session.set_thrust(True)
-    assert not session.vehicle.thrust
     assert session.toggle_actuators()  # frozen once over
 
 

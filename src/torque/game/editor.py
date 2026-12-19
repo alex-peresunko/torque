@@ -159,7 +159,8 @@ _INFO: dict[Tool, tuple[str, str, str, str]] = {
         "Rocket",
         "T",
         "Click a beam, wing or skid near the end it should push toward. Click it "
-        "again to flip. Hold Space in a run to fire; after 4 s it overheats and must cool.",
+        "again to flip. Each rocket burns once: Space lights the next one, in the "
+        "numbered order you placed them.",
     ),
     Tool.HINGE: (
         "Motor hinge",

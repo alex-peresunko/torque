@@ -412,8 +412,10 @@ ROCKET: Color = (226, 74, 66)
 ROCKET_DARK: Color = (150, 42, 40)
 ROCKET_NOSE: Color = (240, 242, 246)
 HOT_METAL: Color = (255, 92, 40)
-"""A rocket glowing as it overheats."""
-SMOKE: Color = (150, 150, 156)
+"""A burning rocket's glowing nozzle."""
+SPENT: Color = (92, 84, 82)
+SPENT_DARK: Color = (54, 50, 50)
+"""A burnt-out rocket: charred and empty."""
 NOZZLE: Color = (66, 70, 80)
 FLAME_OUTER: Color = (255, 128, 48)
 FLAME_INNER: Color = (255, 236, 150)

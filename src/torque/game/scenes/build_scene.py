@@ -487,6 +487,7 @@ class BuildScene(Scene):
             bad_nodes=bad_nodes,
             bad_links=bad_links,
             hover_node=hover.id if hover else None,
+            font=self.ctx.fonts.label,
         )
 
         preview = self.editor.link_preview()

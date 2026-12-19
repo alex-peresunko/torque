@@ -266,6 +266,8 @@ class RunScene(Scene):
                 self._manual = mode is ThrottleMode.MANUAL
             elif event.key == pygame.K_w:
                 self.session.toggle_actuators()
+            elif event.key == pygame.K_SPACE:
+                self.session.ignite()
             elif event.key == pygame.K_v:
                 self.ctx.audio.toggle_mute()
             elif event.key == pygame.K_f:
@@ -280,7 +282,6 @@ class RunScene(Scene):
         forward = keys[pygame.K_d] or keys[pygame.K_RIGHT]
         backward = keys[pygame.K_a] or keys[pygame.K_LEFT]
         self.session.set_manual_throttle(float(forward) - float(backward))
-        self.session.set_thrust(bool(keys[pygame.K_SPACE]))
 
         self.backdrop.update(dt)
         if self.toast is not None:
@@ -463,7 +464,13 @@ class RunScene(Scene):
         self.dust.draw(canvas, self.camera)
         with self.poses.blended(self.stepper.alpha):
             draw_obstacles(canvas, self.camera, self.session.obstacles, self.session.time)
-            draw_vehicle(canvas, self.camera, self.session.vehicle, terrain.generator.height)
+            draw_vehicle(
+                canvas,
+                self.camera,
+                self.session.vehicle,
+                terrain.generator.height,
+                font=self.ctx.fonts.label,
+            )
         draw_water(canvas, self.camera, terrain, self.session.time, front=True)
         self.splashes.draw(canvas, self.camera)
         self.sparks.draw(canvas, self.camera)

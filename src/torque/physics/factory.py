@@ -91,7 +91,10 @@ class VehicleFactory:
             )
             wheels[w.id] = self._make_wheel(space, w, nodes[w.node].body, ref)
 
-        thrusters = {t.id: self._make_thruster(t, links[t.link]) for t in design.thrusters}
+        thrusters = {
+            t.id: self._make_thruster(t, links[t.link], number)
+            for number, t in enumerate(design.thrusters, start=1)
+        }
         hinges = {h.id: self._make_hinge(space, h, links) for h in design.hinges}
         balloon = self.catalog.balloon
         balloons = {
@@ -355,17 +358,15 @@ class VehicleFactory:
             piston=PistonDrive(pin, rest, rest * (1 + spec.extension), spec.speed),
         )
 
-    def _make_thruster(self, thruster: Thruster, link: LinkPart) -> ThrusterPart:
+    def _make_thruster(self, thruster: Thruster, link: LinkPart, number: int) -> ThrusterPart:
         spec = self.catalog.thruster
         return ThrusterPart(
             thruster.id,
             thruster.link,
             1.0 if thruster.toward == link.node_b else -1.0,
             spec.force,
-            spec.power_w,
-            burn_s=spec.burn_s,
-            cool_s=spec.cool_s,
-            restart_heat=spec.restart_heat,
+            spec.burn_s,
+            number=number,
         )
 
     def _make_hinge(

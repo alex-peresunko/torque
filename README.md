@@ -39,7 +39,7 @@ Designs and best scores are saved under `~/.torque/`. Set `TORQUE_HOME` to use a
 | `T` `H` `B` `O` | Thruster, Motor hinge, Balloon, Gyro |
 | Drag (link tools) | Connect two nodes. Dragging to empty space creates a node there |
 | Click a wheel again | Cycle its size: S, M, L |
-| Thruster | Click a beam near the end it should push toward; click again to flip |
+| Thruster | Click a beam near the end it should push toward; click again to flip. Rockets are numbered in the order you place them |
 | Hinge | Click a node where two beams meet, nearer the arm that should swing; click again to flip |
 | Balloon / Gyro | Click a node to tie a balloon to it / click a beam to mount a gyro on it |
 | Right-click | Delete the part under the cursor (Ballast tool: remove 10 kg) |
@@ -64,7 +64,7 @@ Rules:
 |---|---|
 | `M` | Toggle auto throttle and manual throttle |
 | `A`/`D` or `←`/`→` | Manual throttle |
-| `Space` (hold) | Fire every thruster |
+| `Space` | Light the next rocket |
 | `W` | Extend every piston and swing every hinge, or bring them back |
 | `R` | Restart the same run |
 | `F` | Fast-forward: 1x, 2x, 4x, 8x (same physics, same results) |
@@ -137,8 +137,13 @@ Each wing has a top speed through the air (headwind counts): longer wings lift m
 way sooner, about 90 km/h for a 3 m wing and 130 km/h for a 1 m one. Near it the wing
 flutters (it shakes and buzzes, and the HUD warns); stay over it for 0.6 s and it snaps. The
 build panel shows the top speed of your longest wing. The air also thins with height: wings
-lose lift from 15 m above the ground and have none at 40 m, so every wing has a ceiling. And
-rockets overheat: 4 s of firing makes one cut out until it has cooled to 30%, about 4 s later.
+lose lift from 15 m above the ground and have none at 40 m, so every wing has a ceiling.
+
+**Rockets** are one-shot solid boosters. Each press of `Space` lights the next one, in the
+numbered order you placed them; it pushes 500 N for 2.5 s and burns out, and stays on as a
+charred tube. Press again while one burns to light another alongside it. They take nothing
+from the battery, and fuel boxes don't refill them: the rockets you built with are all you get,
+so save them for the gap you can't drive over. The HUD shows how many are left.
 
 **Storm clouds** hang 5.5–8 m over some zones (always one in the first Rock Field, never in
 rests or caves). Each one flickers for about a second, then throws lightning at the highest
@@ -153,8 +158,8 @@ lighten itself.
 
 **Fuel boxes** (green battery crates) sit just past every zone sign. Drive any part of the
 vehicle through one to refill the battery to full; the HUD shows how far the next one is. An
-efficient vehicle reaches each box with energy to spare, so only a wasteful one (thrusters,
-pistons, heavy ballast) runs dry.
+efficient vehicle reaches each box with energy to spare, so only a wasteful one (pistons,
+heavy ballast) runs dry.
 
 ## Playing with friends
 

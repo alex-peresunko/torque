@@ -67,7 +67,7 @@ class RunSounds:
         """Strongest ground impact (N·s) in the last update, for screen shake."""
         self._ended = False
         self._actuators_on = session.vehicle.actuators_on
-        self._overheated = False
+        self._spent = 0
         self._delayed: list[tuple[float, str, float]] = []
         audio.stop_loops()
         motors = any(w.motor is not None for w in session.vehicle.wheels.values())
@@ -91,10 +91,10 @@ class RunSounds:
         self._loop("whir", 0.5 if vehicle.actuators_moving() else 0.0, dt, rate=20.0)
         self._loop("wind", wind_level(vehicle), dt, rate=3.0)
         self._loop("flutter", 0.7 * vehicle.wing_shake, dt, rate=12.0)
-        overheated = vehicle.rocket_overheated
-        if overheated and not self._overheated:
-            self.audio.play("fizzle", 0.8)
-        self._overheated = overheated
+        spent = sum(1 for t in vehicle.thrusters.values() if t.spent)
+        if spent > self._spent:
+            self.audio.play("fizzle", 0.7)
+        self._spent = spent
         if vehicle.actuators_on != self._actuators_on:
             self._actuators_on = vehicle.actuators_on
             if vehicle.has_actuators:

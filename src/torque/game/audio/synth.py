@@ -335,7 +335,7 @@ def creak() -> Signal:
 
 
 def fizzle() -> Signal:
-    """A rocket overheating: a sputter, then the hiss of hot metal cooling."""
+    """A rocket burning out: a sputter, then the hiss of hot metal cooling."""
     sputter = [x if abs(x) > 0.9 else 0.0 for x in noise(0.25, 81)]
     pops = envelope(lowpass(sputter, 2_500), 0.002, 0.12)
     hiss = envelope(highpass(noise(0.7, 82), 2_500), 0.05, 0.4)

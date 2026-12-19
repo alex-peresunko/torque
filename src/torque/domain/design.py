@@ -323,16 +323,19 @@ class VehicleDesign(_Model):
         return wheel
 
     def add_thruster(self, link_id: int, toward: int) -> Thruster:
-        """Mount a thruster on a rigid link, pushing toward one of its ends (replaces any)."""
+        """Mount a thruster on a rigid link, pushing toward one of its ends (replaces any).
+
+        Rockets light in list order, so one that replaces another keeps its place."""
         lk = self.link(link_id)
         if not lk.kind.is_rigid:
             raise DesignError("thrusters need a rigid link (beam, wing or skid)")
         if toward not in (lk.a, lk.b):
             raise DesignError("a thruster must point at an end of its link")
-        if (existing := self.thruster_on(link_id)) is not None:
-            self.thrusters.remove(existing)
         thruster = Thruster(id=self._next_id(), link=link_id, toward=toward)
-        self.thrusters.append(thruster)
+        if (existing := self.thruster_on(link_id)) is not None:
+            self.thrusters[self.thrusters.index(existing)] = thruster
+        else:
+            self.thrusters.append(thruster)
         return thruster
 
     def add_hinge(self, node_id: int, link_a: int, link_b: int) -> Hinge:

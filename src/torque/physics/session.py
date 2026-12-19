@@ -237,13 +237,14 @@ class RunSession:
             self._record(InputKind.THROTTLE, value)
             self.manual_throttle = value
 
-    def set_thrust(self, on: bool) -> None:
-        """Fire every thruster while ``on`` (the thrust key is held)."""
-        on = on and not self.is_over
-        if on != self.vehicle.thrust:
-            if not self.is_over:
-                self._record(InputKind.THRUST, 1.0 if on else 0.0)
-            self.vehicle.set_thrust(on)
+    def ignite(self) -> bool:
+        """Light the next unused rocket (the thrust key was pressed). Returns whether one
+        was lit."""
+        if self.is_over or not self.vehicle.rockets_ready():
+            return False
+        self._record(InputKind.IGNITE)
+        self.vehicle.ignite_next()
+        return True
 
     def toggle_actuators(self) -> bool:
         """Extend/retract every piston and swing every hinge. Returns the new state."""
@@ -264,8 +265,11 @@ class RunSession:
                 self.toggle_throttle_mode()
             case InputKind.THROTTLE:
                 self.set_manual_throttle(event.value)
+            case InputKind.IGNITE:
+                self.ignite()
             case InputKind.THRUST:
-                self.set_thrust(event.value > 0.5)
+                if event.value > 0.5:  # runs from before one-shot rockets
+                    self.ignite()
             case InputKind.ACTUATORS:
                 self.toggle_actuators()
             case InputKind.ABORT:
@@ -524,7 +528,6 @@ class RunSession:
     def _end(self, reason: EndReason) -> None:
         if self.result is None:
             self.vehicle.set_throttle(0.0)
-            self.vehicle.set_thrust(False)
             self.result = RunResult(self.distance, self.world.time, reason)
 
     def take_refuels(self) -> list[FuelBox]:

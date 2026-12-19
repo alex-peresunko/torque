@@ -99,18 +99,24 @@ class ThrusterPart:
     direction: float
     """+1 pushes along the link body's local +x (toward its node b), -1 the other way."""
     force: float
-    power_w: float
-    burn_s: float = float("inf")
-    """Seconds of firing from cold until it overheats."""
-    cool_s: float = 1.0
-    """Seconds to cool from fully hot."""
-    restart_heat: float = 0.0
-    """An overheated rocket fires again once cooled to this heat."""
+    burn_s: float
+    """How long it burns once lit."""
+    number: int = 1
+    """Its place in the lighting order, from 1."""
+    lit: bool = False
+    """Lit at some point: it burns until ``burn_left`` runs out, and is never lit again."""
+    burn_left: float = 0.0
     firing: bool = False
-    heat: float = 0.0
-    """0 cold .. 1 overheated."""
-    overheated: bool = False
-    """Cut out until it cools down to ``restart_heat``."""
+    """Pushing this step: lit, fuel left, and its link still whole."""
+
+    @property
+    def spent(self) -> bool:
+        return self.lit and self.burn_left <= 0.0
+
+    @property
+    def burn_share(self) -> float:
+        """Share of its fuel left (1 before it is lit)."""
+        return 1.0 if not self.lit else max(0.0, self.burn_left / self.burn_s)
 
 
 @dataclass(slots=True, eq=False)
@@ -243,8 +249,6 @@ class Vehicle:
         self.popped: list[tuple[int, tuple[float, float]]] = []
         """Balloons burst so far, with where they were (for effects)."""
         self.gyros = gyros or {}
-        self.thrust = False
-        """True while the thrust key is held."""
         self.air: AirFlow = STILL_AIR
         """The wind around the vehicle this step (set by the session before each step)."""
         self._wind_parts: list[tuple[pymunk.Body, float]] = []
@@ -373,19 +377,16 @@ class Vehicle:
         """Share of the wings' lift the air still gives at the driver's height."""
         return self.air.lift_at(self.core.body.position.y)
 
-    @property
-    def rocket_heat(self) -> float:
-        """Heat of the hottest working rocket (0..1)."""
-        return max(
-            (t.heat for t in self.thrusters.values() if not self.links[t.link_id].broken),
-            default=0.0,
+    def rockets_ready(self) -> list[ThrusterPart]:
+        """Rockets that can still be lit, in lighting order."""
+        return sorted(
+            (t for t in self.thrusters.values() if not t.lit and not self.links[t.link_id].broken),
+            key=lambda t: t.number,
         )
 
     @property
-    def rocket_overheated(self) -> bool:
-        return any(
-            t.overheated for t in self.thrusters.values() if not self.links[t.link_id].broken
-        )
+    def rockets_burning(self) -> list[ThrusterPart]:
+        return [t for t in self.thrusters.values() if t.firing]
 
     @property
     def has_actuators(self) -> bool:
@@ -418,8 +419,15 @@ class Vehicle:
         self.throttle = max(-1.0, min(1.0, throttle))
         self._apply_motor_commands()
 
-    def set_thrust(self, on: bool) -> None:
-        self.thrust = on
+    def ignite_next(self) -> ThrusterPart | None:
+        """Light the next unused rocket; returns it, or None if none are left."""
+        ready = self.rockets_ready()
+        if not ready:
+            return None
+        rocket = ready[0]
+        rocket.lit = True
+        rocket.burn_left = rocket.burn_s
+        return rocket
 
     def toggle_actuators(self) -> bool:
         """Extend every piston and swing every hinge, or bring them back. Returns the new state."""
@@ -450,10 +458,9 @@ class Vehicle:
         self._drive_hinges()
 
     def _apply_thrust(self) -> None:
-        fire = self.thrust and self.has_energy
         for t in self.thrusters.values():
             link = self.links[t.link_id]
-            t.firing = fire and not t.overheated and not link.broken and link.body is not None
+            t.firing = t.burn_left > 0.0 and not link.broken and link.body is not None
             if t.firing and link.body is not None:
                 link.body.apply_force_at_local_point((t.direction * t.force, 0.0), (0.0, 0.0))
 
@@ -700,22 +707,15 @@ class Vehicle:
 
     def after_step(self, dt: float) -> None:
         self._drain_battery(dt)
-        self._heat_thrusters(dt)
+        self._burn_rockets(dt)
         self._check_breaks(dt)
         self._check_flutter(dt)
 
-    def _heat_thrusters(self, dt: float) -> None:
-        """Firing heats a rocket; idle, it cools. Overheated, it cuts out until cooler."""
+    def _burn_rockets(self, dt: float) -> None:
+        """A lit rocket burns its fuel, even with its link broken, until it is spent."""
         for t in self.thrusters.values():
-            if t.firing:
-                t.heat = min(1.0, t.heat + dt / t.burn_s)
-                if t.heat >= 1.0:
-                    t.overheated = True
-                    t.firing = False
-            else:
-                t.heat = max(0.0, t.heat - dt / t.cool_s)
-                if t.overheated and t.heat <= t.restart_heat:
-                    t.overheated = False
+            if t.burn_left > 0.0:
+                t.burn_left = max(0.0, t.burn_left - dt)
 
     def _check_flutter(self, dt: float) -> None:
         """A wing faster through the air than its top speed flutters, and snaps if it keeps
@@ -768,7 +768,6 @@ class Vehicle:
                 torque = g.motor.impulse / dt
                 g.effort = min(1.0, abs(torque) / g.max_torque) if g.max_torque else 0.0
                 used += abs(g.motor.impulse * g.motor.b.angular_velocity)
-        used += sum(t.power_w * dt for t in self.thrusters.values() if t.firing)
         self.energy_j = max(0.0, self.energy_j - used)
         if not self.has_energy:
             self._apply_motor_commands()

@@ -7,7 +7,7 @@ import pytest
 from tests.factories import make_buggy
 from tests.integration.sim import make_sim
 from torque.domain.design import LinkKind, VehicleDesign, WheelKind
-from torque.domain.parts import DEFAULT_CATALOG, WheelSize
+from torque.domain.parts import WheelSize
 
 
 def _sled(kind: LinkKind = LinkKind.SKID) -> tuple[VehicleDesign, int, int, int]:
@@ -21,21 +21,20 @@ def _sled(kind: LinkKind = LinkKind.SKID) -> tuple[VehicleDesign, int, int, int]
     return d, a.id, b.id, base.id
 
 
-def test_thruster_pushes_toward_its_node_and_drains_battery() -> None:
+def test_thruster_pushes_toward_its_node_without_the_battery() -> None:
     design, a, b, base = _sled()
     design.add_thruster(base, b)
     sim = make_sim(design)
-    sim.vehicle.set_thrust(True)
+    sim.vehicle.ignite_next()
     sim.run(1.0)
-    assert sim.vehicle.position[0] > 2.0
-    used = sim.vehicle.battery_capacity_j - sim.vehicle.energy_j
-    assert used == pytest.approx(DEFAULT_CATALOG.thruster.power_w * 1.0, rel=0.02)
+    assert sim.vehicle.position[0] > 1.0
+    assert sim.vehicle.energy_j == sim.vehicle.battery_capacity_j  # solid fuel
 
     design.add_thruster(base, a)  # point the other way
     sim = make_sim(design)
-    sim.vehicle.set_thrust(True)
+    sim.vehicle.ignite_next()
     sim.run(1.0)
-    assert sim.vehicle.position[0] < -2.0
+    assert sim.vehicle.position[0] < -1.0
 
 
 def test_thruster_idles_without_the_key() -> None:
