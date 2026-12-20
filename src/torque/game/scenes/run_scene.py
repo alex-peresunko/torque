@@ -286,6 +286,15 @@ class RunScene(Scene):
                 "Leave this run?", "The run so far will be lost.", "leave", self._left
             )
 
+    def confirm_quit(self) -> None:
+        message = "Your vehicle has unsaved changes."
+        self.modal = ConfirmPrompt("Quit Torque?", message, "quit", self._quit)
+
+    def _quit(self, yes: bool) -> None:
+        self.modal = None
+        if yes:
+            self.nav.quit()
+
     def _left(self, yes: bool) -> None:
         self.modal = None
         if yes:

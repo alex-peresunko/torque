@@ -63,6 +63,10 @@ class Scene(ABC):
     @abstractmethod
     def handle_event(self, event: pygame.event.Event) -> None: ...
 
+    def confirm_quit(self) -> None:
+        """The window is being closed with unsaved work: ask first, or just quit."""
+        self.nav.quit()
+
     @abstractmethod
     def update(self, dt: float) -> None: ...
 

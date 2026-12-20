@@ -109,6 +109,8 @@ class BuildScene(Scene):
         self.viewport = pygame.Rect(0, 0, 0, 0)
         self._fit_ppm = 1.0
         self.editor = BuildEditor(design, ctx.config.rules, ctx.catalog)
+        self._saved_state = design.model_dump_json()
+        """The design as last saved or loaded: anything else is unsaved work."""
         self.seed = random.randrange(1, 100_000)
         self.challenge: Challenge | None = None
         """A friend's run to beat; it is raced as a ghost on its own track."""
@@ -226,16 +228,27 @@ class BuildScene(Scene):
         area = self.ctx.config.rules.build_area
         design.add_node(0.0, min(area.max_y, 1.5), is_core=True)
         self.editor.replace_design(design)
+        self._mark_saved()  # a bare core has nothing to lose
         self._say("New design. Start by connecting beams to the core.")
 
     def _toggle_snap(self) -> None:
         self.editor.snap = not self.editor.snap
         self._say(f"Grid snap {'on' if self.editor.snap else 'off'}.")
 
-    def _confirm_quit(self) -> None:
-        self.modal = ConfirmPrompt(
-            "Quit Torque?", "Unsaved changes to this design will be lost.", "quit", self._quit
+    @property
+    def has_unsaved_changes(self) -> bool:
+        return self.editor.design.model_dump_json() != self._saved_state
+
+    def _mark_saved(self) -> None:
+        self._saved_state = self.editor.design.model_dump_json()
+
+    def confirm_quit(self) -> None:
+        message = (
+            "Unsaved changes to this design will be lost."
+            if self.has_unsaved_changes
+            else "Your design is saved."
         )
+        self.modal = ConfirmPrompt("Quit Torque?", message, "quit", self._quit)
 
     def _quit(self, yes: bool) -> None:
         self.modal = None
@@ -256,6 +269,7 @@ class BuildScene(Scene):
         except OSError as exc:
             self._say(f"Save failed: {exc}", theme.ERROR)
             return
+        self._mark_saved()
         self._say(f"Saved to {path}", theme.OK)
         self.ctx.audio.play("confirm")
 
@@ -279,6 +293,7 @@ class BuildScene(Scene):
             self._say(f"Load failed: {exc}", theme.ERROR)
             return
         self.editor.replace_design(design)
+        self._mark_saved()
         self._say(f"Loaded {design.name}.", theme.OK)
         self.ctx.audio.play("confirm")
 
@@ -321,6 +336,7 @@ class BuildScene(Scene):
         except OSError as exc:
             self._say(f"Imported {design.name}, but saving failed: {exc}", theme.WARN)
         else:
+            self._mark_saved()
             self._say(f"Imported {design.name}.", theme.OK)
         self.ctx.audio.play("confirm")
 
@@ -465,7 +481,7 @@ class BuildScene(Scene):
         elif key == pygame.K_x:
             self._drop_challenge()
         elif key == pygame.K_ESCAPE:
-            self._confirm_quit()
+            self.confirm_quit()
 
     def update(self, dt: float) -> None:
         for tool, button in self.tool_buttons.items():

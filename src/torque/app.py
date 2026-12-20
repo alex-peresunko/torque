@@ -92,6 +92,13 @@ class App:
     def quit(self) -> None:
         self.running = False
 
+    def request_close(self) -> None:
+        """The window's close button: ask first if the vehicle has unsaved changes."""
+        if self.build_scene.has_unsaved_changes:
+            self.scene.confirm_quit()
+        else:
+            self.quit()
+
     # ---- loop ----------------------------------------------------------------------------
 
     def run(self, max_frames: int | None = None) -> None:
@@ -103,7 +110,7 @@ class App:
                 scene = self.scene
                 for event in pygame.event.get():
                     if event.type in (pygame.QUIT, pygame.WINDOWCLOSE):
-                        self.quit()
+                        self.request_close()
                     elif self.display.is_resize(event):
                         self.handle_resize()
                     else:

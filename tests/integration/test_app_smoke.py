@@ -115,6 +115,41 @@ def test_escape_asks_before_quitting(app: App) -> None:
     assert not app.running
 
 
+def test_closing_the_window_asks_only_with_unsaved_changes(app: App, tmp_path: Path) -> None:
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    app.running = True
+    assert not build.has_unsaved_changes
+    app.request_close()
+    assert not app.running  # nothing to lose: closes at once
+
+    app.running = True
+    build.editor.rename("tweaked")
+    assert build.has_unsaved_changes
+    app.request_close()
+    assert app.running and build.modal is not None
+    build.handle_event(key(pygame.K_ESCAPE))
+    assert app.running and build.modal is None
+
+    build.handle_event(key(pygame.K_RETURN))  # to a run: closing asks there too
+    run = app.scene
+    assert isinstance(run, RunScene)
+    app.request_close()
+    assert run.modal is not None and app.running
+    run.handle_event(key(pygame.K_RETURN))
+    assert not app.running
+
+    app.running = True
+    run.handle_event(key(pygame.K_ESCAPE))
+    run.handle_event(key(pygame.K_RETURN))
+    assert app.scene is build
+    build.handle_event(key(pygame.K_s, pygame.KMOD_CTRL))
+    build.handle_event(key(pygame.K_RETURN))
+    assert not build.has_unsaved_changes
+    app.request_close()
+    assert not app.running
+
+
 def test_app_loop_runs_frames(app: App) -> None:
     app.run(max_frames=3)
     assert not app.running
