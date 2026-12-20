@@ -22,6 +22,7 @@ import pygame
 
 from torque.config import DisplayConfig
 from torque.game.render.canvas import Canvas, SurfaceCanvas
+from torque.game.ui.window_icon import make_window_icon
 
 log = logging.getLogger(__name__)
 
@@ -109,6 +110,7 @@ class SoftwareDisplay(Display):
     def __init__(self, config: DisplayConfig) -> None:
         super().__init__(config)
         flags = pygame.RESIZABLE if config.resizable else 0
+        pygame.display.set_icon(make_window_icon())  # before the window, for Windows' taskbar
         self.screen = pygame.display.set_mode((config.width, config.height), flags)
         self._canvas = SurfaceCanvas(self.screen)
 
@@ -169,6 +171,7 @@ class GLDisplay(Display):
             resizable=config.resizable,
         )
         self.window.minimum_size = (config.min_width, config.min_height)
+        self.window.set_icon(make_window_icon())
         self.ctx = moderngl.create_context(require=330)
         self._sdl = _bundled_sdl()
         self.vsync = self._enable_vsync()
