@@ -62,7 +62,15 @@ def test_build_edit_run_and_back(app: App) -> None:
     frame(app, 5)
     run.handle_event(key(pygame.K_r))
     assert run.session.time < 0.2
-    run.handle_event(key(pygame.K_ESCAPE))
+    run.handle_event(key(pygame.K_ESCAPE))  # a live run asks first and pauses meanwhile
+    assert app.scene is run and run.modal is not None
+    paused = run.session.time
+    frame(app, 10)
+    assert run.session.time == paused
+    run.handle_event(key(pygame.K_ESCAPE))  # Esc again: keep racing
+    assert run.modal is None and app.scene is run
+    run.handle_event(key(pygame.K_b))
+    run.handle_event(key(pygame.K_RETURN))
     assert app.scene is build
 
 
@@ -88,6 +96,23 @@ def test_save_and_load_through_modals(app: App, tmp_path: Path) -> None:
     build.handle_event(key(pygame.K_DOWN))  # [starter] buggy -> mine
     build.handle_event(key(pygame.K_RETURN))
     assert build.editor.design.name == "mine"
+
+
+def test_escape_asks_before_quitting(app: App) -> None:
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    app.running = True
+    build.handle_event(key(pygame.K_ESCAPE))
+    frame(app)
+    assert build.modal is not None
+    build.handle_event(key(pygame.K_ESCAPE))  # a second Esc cancels
+    assert build.modal is None
+    assert app.running
+
+    build.handle_event(key(pygame.K_ESCAPE))
+    build.handle_event(key(pygame.K_RETURN))
+    assert build.modal is None
+    assert not app.running
 
 
 def test_app_loop_runs_frames(app: App) -> None:

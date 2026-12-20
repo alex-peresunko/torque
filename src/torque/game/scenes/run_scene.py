@@ -47,7 +47,7 @@ from torque.game.render.water_fx import Splashes, draw_water
 from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.ui import theme
 from torque.game.ui.clipboard import copy_text
-from torque.game.ui.widgets import Button, TextPrompt, draw_pill
+from torque.game.ui.widgets import Button, ConfirmPrompt, TextPrompt, draw_pill
 from torque.physics.interpolation import PoseHistory
 from torque.physics.replay import ReplayDriver
 from torque.physics.session import (
@@ -106,7 +106,7 @@ class RunScene(Scene):
         self.seed = seed
         self.challenge = challenge if challenge is not None and challenge.seed == seed else None
         self.ghost: ReplayDriver | None = None
-        self.modal: TextPrompt | None = None
+        self.modal: TextPrompt | ConfirmPrompt | None = None
         self.toast: tuple[str, theme.Color, float] | None = None
         display = ctx.config.display
         size = (display.width, display.height)
@@ -258,7 +258,7 @@ class RunScene(Scene):
                     return
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_ESCAPE, pygame.K_b):
-                self.nav.open_build()
+                self._leave()
             elif event.key == pygame.K_r or (event.key == pygame.K_SPACE and self.showing_results):
                 self._start()
             elif event.key == pygame.K_m and not self.session.is_over:
@@ -276,6 +276,20 @@ class RunScene(Scene):
                 self.share()
         elif event.type == pygame.MOUSEWHEEL:
             self.camera.zoom(1.1**event.y)
+
+    def _leave(self) -> None:
+        """Back to the build screen; a run still going asks first (the modal pauses it)."""
+        if self.showing_results:
+            self.nav.open_build()
+        else:
+            self.modal = ConfirmPrompt(
+                "Leave this run?", "The run so far will be lost.", "leave", self._left
+            )
+
+    def _left(self, yes: bool) -> None:
+        self.modal = None
+        if yes:
+            self.nav.open_build()
 
     def update(self, dt: float) -> None:
         keys = pygame.key.get_pressed()

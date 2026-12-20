@@ -342,6 +342,41 @@ class TextPrompt:
         )
 
 
+class ConfirmPrompt:
+    """Modal yes/no question. Enter or Y says yes; Esc, N or a click outside says no."""
+
+    def __init__(self, title: str, message: str, yes: str, on_done: Callable[[bool], None]) -> None:
+        self.title = title
+        self.message = message
+        self.yes = yes
+        self.on_done = on_done
+        self.rect = pygame.Rect(0, 0, 440, 150)
+
+    def handle_event(self, event: pygame.event.Event) -> None:
+        if event.type == pygame.KEYDOWN:
+            if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_y):
+                self.on_done(True)
+            elif event.key in (pygame.K_ESCAPE, pygame.K_n):
+                self.on_done(False)
+        elif event.type == pygame.MOUSEBUTTONDOWN and not self.rect.collidepoint(event.pos):
+            self.on_done(False)
+
+    def draw(self, canvas: Canvas, fonts: theme.Fonts) -> None:
+        self.rect.center = canvas.get_rect().center
+        _modal_card(canvas, self.rect)
+        draw_text(canvas, fonts.large, self.title, (self.rect.x + 22, self.rect.y + 18))
+        draw_text(
+            canvas, fonts.normal, self.message, (self.rect.x + 22, self.rect.y + 62), theme.TEXT_DIM
+        )
+        draw_key_hints(
+            canvas,
+            fonts,
+            [("Enter", self.yes), ("Esc", "cancel")],
+            (self.rect.x + 22, self.rect.bottom - 40),
+            theme.TEXT_DIM,
+        )
+
+
 class ListPicker:
     """Modal list. Click or Enter picks an item, Up/Down moves, Esc cancels."""
 

@@ -25,6 +25,7 @@ from torque.game.ui.clipboard import copy_text, paste_text
 from torque.game.ui.icons import draw_tool_icon
 from torque.game.ui.widgets import (
     Button,
+    ConfirmPrompt,
     IconPainter,
     ListPicker,
     TextPrompt,
@@ -52,7 +53,7 @@ _PICK_PX = 14
 _TOOLS_Y = 82
 _BUILTIN_PREFIX = "[starter] "
 
-Modal = TextPrompt | ListPicker
+Modal = TextPrompt | ListPicker | ConfirmPrompt
 
 
 def _ctrl(event: pygame.event.Event) -> bool:
@@ -230,6 +231,16 @@ class BuildScene(Scene):
     def _toggle_snap(self) -> None:
         self.editor.snap = not self.editor.snap
         self._say(f"Grid snap {'on' if self.editor.snap else 'off'}.")
+
+    def _confirm_quit(self) -> None:
+        self.modal = ConfirmPrompt(
+            "Quit Torque?", "Unsaved changes to this design will be lost.", "quit", self._quit
+        )
+
+    def _quit(self, yes: bool) -> None:
+        self.modal = None
+        if yes:
+            self.nav.quit()
 
     def _open_save(self) -> None:
         self.modal = TextPrompt("Save design as:", self.editor.design.name, self._save_as)
@@ -454,7 +465,7 @@ class BuildScene(Scene):
         elif key == pygame.K_x:
             self._drop_challenge()
         elif key == pygame.K_ESCAPE:
-            self.nav.quit()
+            self._confirm_quit()
 
     def update(self, dt: float) -> None:
         for tool, button in self.tool_buttons.items():
