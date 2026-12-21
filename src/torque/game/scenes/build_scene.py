@@ -299,7 +299,9 @@ class BuildScene(Scene):
             self.nav.quit()
 
     def _open_settings(self) -> None:
-        self.modal = self.settings_panel(self._layout_buttons, self._close_modal)
+        self.modal = self.settings_panel(
+            (self.width, self.height), self._layout_buttons, self._close_modal
+        )
 
     def _close_modal(self) -> None:
         self.modal = None

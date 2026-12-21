@@ -55,6 +55,17 @@ def test_everything_fits_in_the_smallest_window(app: App) -> None:
         assert row.collidelist([other for _, other in panel.rows[i + 1 :]]) == -1
 
 
+def test_it_opens_over_the_gpu_window(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_window() -> tuple[int, int]:
+        raise pygame.error("No open window")  # what pygame.display says with the GPU window
+
+    monkeypatch.setattr(pygame.display, "get_window_size", no_window)
+    _open(app).handle_event(key(pygame.K_ESCAPE))
+    app.scene.handle_event(key(pygame.K_RETURN))
+    assert isinstance(app.scene, RunScene)
+    _open(app)
+
+
 def test_default_keys_all_exist(app: App) -> None:
     assert all(key_code(app.ctx.keymap.key(b.id)) for b, _ in _open(app).rows)
 

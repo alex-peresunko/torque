@@ -43,13 +43,16 @@ def key_code(name: str) -> int | None:
 
 
 class SettingsPanel:
-    """Modal. Changes apply and are saved at once; ``on_change`` lets the scene redo its hints."""
+    """Modal. Changes apply and are saved at once; ``on_change`` lets the scene redo its hints.
+    ``size`` is the canvas's: the GPU window is not one ``pygame.display`` knows about."""
 
     def __init__(
         self,
         audio: Audio,
         keymap: Keymap,
         repo: SettingsRepository,
+        *,
+        size: tuple[int, int],
         on_change: Callable[[], None],
         on_close: Callable[[], None],
     ) -> None:
@@ -65,7 +68,7 @@ class SettingsPanel:
         self._dragging = False
         self.sound_button = Button(pygame.Rect(0, 0, 110, 28), "", self._toggle_sound)
         self.reset_button = Button(pygame.Rect(0, 0, 120, 26), "Reset keys", self._reset)
-        self._place(pygame.display.get_window_size())
+        self._place(size)
 
     # ---- layout --------------------------------------------------------------------------
 

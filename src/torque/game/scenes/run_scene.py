@@ -262,7 +262,9 @@ class RunScene(Scene):
             if event.key in (pygame.K_ESCAPE, pygame.K_b):
                 self._leave()
             elif event.key == pygame.K_F2:
-                self.modal = self.settings_panel(self._show_keys, self._close_modal)
+                self.modal = self.settings_panel(
+                    self.backdrop.size, self._show_keys, self._close_modal
+                )
             elif event.key == pygame.K_SPACE and self.showing_results:
                 self._start()
             else:

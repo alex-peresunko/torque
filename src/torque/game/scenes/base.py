@@ -73,10 +73,12 @@ class Scene(ABC):
         return on
 
     def settings_panel(
-        self, on_change: Callable[[], None], on_close: Callable[[], None]
+        self, size: tuple[int, int], on_change: Callable[[], None], on_close: Callable[[], None]
     ) -> SettingsPanel:
         ctx = self.ctx
-        return SettingsPanel(ctx.audio, ctx.keymap, ctx.settings, on_change, on_close)
+        return SettingsPanel(
+            ctx.audio, ctx.keymap, ctx.settings, size=size, on_change=on_change, on_close=on_close
+        )
 
     @abstractmethod
     def handle_event(self, event: pygame.event.Event) -> None: ...
