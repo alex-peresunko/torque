@@ -9,7 +9,7 @@ import pygame
 
 from torque.game.keymap import Action, Keymap
 from torque.game.render.canvas import Canvas, Frozen
-from torque.game.render.draw import ground_palette
+from torque.game.render.ground import ground_palette
 from torque.game.ui import theme
 from torque.game.ui.widgets import (
     Button,

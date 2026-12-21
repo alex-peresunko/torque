@@ -15,17 +15,8 @@ from torque.game.render.backdrop import Backdrop, scenery_at, sun_position
 from torque.game.render.birds_fx import draw_birds
 from torque.game.render.camera import Camera
 from torque.game.render.canvas import Canvas, Frozen
-from torque.game.render.draw import (
-    draw_cave_backs,
-    draw_cave_roofs,
-    draw_distance_markers,
-    draw_fuel_boxes,
-    draw_terrain,
-    draw_vehicle,
-    draw_zone_signs,
-    dust_color,
-)
 from torque.game.render.dust import Dust
+from torque.game.render.ground import draw_cave_backs, draw_cave_roofs, draw_terrain, dust_color
 from torque.game.render.gusts import Gusts
 from torque.game.render.hud import (
     Rival,
@@ -42,8 +33,10 @@ from torque.game.render.hud import (
 )
 from torque.game.render.ice_fx import draw_ice
 from torque.game.render.obstacles_fx import draw_obstacles
+from torque.game.render.signs import draw_distance_markers, draw_fuel_boxes, draw_zone_signs
 from torque.game.render.sparks import Sparks
 from torque.game.render.storm_fx import StormFx
+from torque.game.render.vehicle import draw_vehicle
 from torque.game.render.water_fx import Splashes, draw_water
 from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.ui import theme

@@ -15,7 +15,7 @@ from torque.game.render.backdrop import (
 )
 from torque.game.render.camera import Camera
 from torque.game.render.canvas import SurfaceCanvas
-from torque.game.render.draw import _GRASS_M, _cap_edge
+from torque.game.render.ground import _GRASS_M, _cap_edge
 from torque.game.ui import theme
 from torque.physics.terrain import TerrainGenerator
 

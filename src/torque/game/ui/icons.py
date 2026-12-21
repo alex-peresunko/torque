@@ -7,7 +7,7 @@ import math
 import pygame
 
 from torque.game.editor import Tool
-from torque.game.render import draw
+from torque.game.render import parts
 from torque.game.render.canvas import Canvas
 from torque.game.ui import theme
 
@@ -19,28 +19,28 @@ def draw_tool_icon(canvas: Canvas, tool: Tool, rect: pygame.Rect, active: bool) 
     b = (rect.right - 3, rect.y + 4)
     match tool:
         case Tool.BEAM:
-            draw.paint_beam(canvas, a, b, 6)
+            parts.paint_beam(canvas, a, b, 6)
         case Tool.SPRING:
-            draw.paint_spring(canvas, a, b, 0.55)
+            parts.paint_spring(canvas, a, b, 0.55)
         case Tool.ROPE:
             left, right = (rect.x + 3, rect.y + 7), (rect.right - 3, rect.y + 7)
-            draw.paint_rope(canvas, left, right, rect.width * 1.25, 0.6)
+            parts.paint_rope(canvas, left, right, rect.width * 1.25, 0.6)
         case Tool.BUNGEE:
-            draw.paint_bungee(canvas, a, b, rect.width * 0.9, 0.6)
+            parts.paint_bungee(canvas, a, b, rect.width * 0.9, 0.6)
         case Tool.BALLOON:
-            draw.paint_balloon(
+            parts.paint_balloon(
                 canvas, (cx + 2, rect.bottom - 1), (cx, cy - 4), half * 0.55, theme.BALLOONS[0]
             )
         case Tool.GYRO:
-            draw.paint_gyro(canvas, (cx, cy), half - 3, 0.6, 0.6 if active else 0.0)
+            parts.paint_gyro(canvas, (cx, cy), half - 3, 0.6, 0.6 if active else 0.0)
         case Tool.PISTON:
-            draw.paint_piston(canvas, a, b, rect.width * 0.55, 0.6)
+            parts.paint_piston(canvas, a, b, rect.width * 0.55, 0.6)
         case Tool.WING:
-            draw.paint_wing(canvas, (rect.x + 2, cy + 2), (rect.right - 2, cy + 6), 6)
+            parts.paint_wing(canvas, (rect.x + 2, cy + 2), (rect.right - 2, cy + 6), 6)
         case Tool.SKID:
-            draw.paint_skid(canvas, (rect.x + 3, cy + 3), (rect.right - 3, cy + 3), 9)
+            parts.paint_skid(canvas, (rect.x + 3, cy + 3), (rect.right - 3, cy + 3), 9)
         case Tool.THRUSTER:
-            draw.paint_thruster(
+            parts.paint_thruster(
                 canvas,
                 (rect.x + 8, cy),
                 (rect.right + 4, cy),
@@ -50,19 +50,19 @@ def draw_tool_icon(canvas: Canvas, tool: Tool, rect: pygame.Rect, active: bool) 
                 flicker=0.4,
             )
         case Tool.HINGE:
-            draw.paint_hinge(canvas, (cx, cy), half - 3, clockwise=False, on=active)
+            parts.paint_hinge(canvas, (cx, cy), half - 3, clockwise=False, on=active)
         case Tool.NODE:
-            draw.paint_node(canvas, (cx, cy), 6)
+            parts.paint_node(canvas, (cx, cy), 6)
         case Tool.WHEEL:
-            draw.paint_wheel(canvas, (cx, cy), half - 1, math.pi / 2, driven=False)
+            parts.paint_wheel(canvas, (cx, cy), half - 1, math.pi / 2, driven=False)
         case Tool.MOTOR:
-            draw.paint_wheel(canvas, (cx, cy), half - 1, math.pi / 2, driven=True)
+            parts.paint_wheel(canvas, (cx, cy), half - 1, math.pi / 2, driven=True)
         case Tool.BALLAST:
-            draw.paint_ballast(canvas, (cx, cy), half - 3, 2)
+            parts.paint_ballast(canvas, (cx, cy), half - 3, 2)
         case Tool.BATTERY:
-            draw.paint_battery_pack(canvas, (cx, cy + 1), half - 4, 2)
+            parts.paint_battery_pack(canvas, (cx, cy + 1), half - 4, 2)
         case Tool.CORE:
-            draw.paint_core(canvas, (cx, cy), half - 2, 0.0)
+            parts.paint_core(canvas, (cx, cy), half - 2, 0.0)
         case Tool.MOVE:
             _move_icon(canvas, (cx, cy), half - 2, theme.ACCENT if active else theme.TEXT)
         case Tool.DELETE:

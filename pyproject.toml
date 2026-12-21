@@ -57,7 +57,10 @@ addopts = "-ra --strict-markers"
 source = ["torque"]
 omit = [
     "src/torque/game/scenes/*",
-    "src/torque/game/render/draw.py",
+    "src/torque/game/render/ground.py",
+    "src/torque/game/render/signs.py",
+    "src/torque/game/render/parts.py",
+    "src/torque/game/render/vehicle.py",
     "src/torque/game/render/hud.py",
     "src/torque/game/render/backdrop.py",
     "src/torque/game/ui/*",

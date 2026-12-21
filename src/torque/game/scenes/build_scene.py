@@ -20,7 +20,8 @@ from torque.game.editor import LEFT, BuildEditor, Tool
 from torque.game.keymap import Action, Group
 from torque.game.render.camera import Camera
 from torque.game.render.canvas import Canvas
-from torque.game.render.draw import draw_design, draw_ground
+from torque.game.render.ground import draw_ground
+from torque.game.render.vehicle import draw_design
 from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.tutorial import CORE_AT, STEPS, Tutorial
 from torque.game.ui import theme
