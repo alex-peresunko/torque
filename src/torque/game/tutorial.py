@@ -29,7 +29,7 @@ class Step:
 
 LEGS = Step(
     "Give the driver two legs",
-    "With the Beam tool (1), drag from the driver to each circle.",
+    "With the Beam tool, drag from the driver to each circle.",
     Tool.BEAM,
     WHEELS_AT,
 )
@@ -41,7 +41,7 @@ TRIANGLE = Step(
 )
 WHEELS = Step(
     "Add motor wheels",
-    "Pick the Motor tool (5) and click both lower nodes.",
+    "Pick the Motor tool and click both lower nodes.",
     Tool.MOTOR,
     WHEELS_AT,
 )
