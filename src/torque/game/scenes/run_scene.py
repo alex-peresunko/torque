@@ -8,7 +8,7 @@ import pygame
 
 from torque import __version__
 from torque.domain.design import VehicleDesign
-from torque.domain.sharing import Challenge, encode_challenge
+from torque.domain.sharing import Challenge, encode_challenge, version_tag
 from torque.game.audio.run_sounds import RunSounds
 from torque.game.render.backdrop import Backdrop, scenery_at, sun_position
 from torque.game.render.birds_fx import draw_birds
@@ -558,7 +558,7 @@ class RunScene(Scene):
             distance_m=result.distance_m,
             time_s=result.time_s,
             inputs=list(self.session.inputs),
-            game_version=__version__,
+            game_version=version_tag(__version__),
         )
 
     def _nickname_done(self, name: str | None) -> None:

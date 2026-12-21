@@ -59,11 +59,37 @@ def test_scores_keep_only_best_and_persist(tmp_path: Path) -> None:
     assert reloaded.best("other", 7) is None
 
 
-def test_corrupt_scores_raise(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "content", [b"[]", b"{broken", b"\xff\xfe", b'{"schema_version": 99, "best": {}}']
+)
+def test_unreadable_scores_are_set_aside(tmp_path: Path, content: bytes) -> None:
     path = tmp_path / "scores.json"
-    path.write_text("[]")
-    with pytest.raises(PersistenceError):
-        ScoreRepository(path)
+    for aside in ("scores.json.bad", "scores.json.bad2"):  # an earlier one is never replaced
+        path.write_bytes(content)
+        scores = ScoreRepository(path)
+        assert scores.notice is not None and aside in scores.notice
+        assert (tmp_path / aside).read_bytes() == content
+        assert scores.best("buggy", 7) is None
+    scores.record("buggy", 7, 50.0, 10.0)
+    reloaded = ScoreRepository(path)
+    assert reloaded.notice is None
+    assert reloaded.best("buggy", 7) is not None
+
+
+def test_scores_that_cannot_be_moved_are_not_written_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "scores.json"
+    path.write_text("{broken")
+
+    def refuse(self: Path, target: Path) -> Path:
+        raise PermissionError
+
+    monkeypatch.setattr(Path, "rename", refuse)
+    scores = ScoreRepository(path)
+    assert scores.notice is not None
+    assert scores.record("buggy", 7, 50.0, 10.0)  # still counts for this session
+    assert path.read_text() == "{broken"
 
 
 def test_safe_name_and_data_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

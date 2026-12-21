@@ -29,7 +29,9 @@ or server needed to start.
 - Codes for a typical run are a few KB.
 - A cheater would have to produce an input log that actually reaches the claimed distance. That
   is "playing well" or a tool-assisted run, and we accept it.
-- Any change to physics behaviour invalidates old replays. Challenges carry `game_version`, so
-  verification can say why it failed.
+- Any change to physics behaviour invalidates old replays. Challenges carry
+  `game_version` with a `+physics.N` tag, so verification can say why it failed. `N` is
+  `PHYSICS_VERSION` (`domain/sharing.py`), bumped with every such change;
+  `test_physics_version.py` fails when a change was made without a bump.
 - Fuel boxes are part of the simulation (collected inside `RunSession.step`) and depend only on
   the seed, so runs that take them replay exactly.

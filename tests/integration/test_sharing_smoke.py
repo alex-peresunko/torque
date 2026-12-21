@@ -140,6 +140,21 @@ def test_tampered_challenge_is_marked_unverified(app: App, board: list[str]) -> 
     assert not build.challenge_verified
 
 
+def test_a_challenge_from_another_version_says_so(app: App, board: list[str]) -> None:
+    build = _build(app)
+    build.handle_event(key(pygame.K_RETURN))
+    run = _finish_run(app, 60)
+    app.ctx.profile.set_nickname("bob")
+    old = run.make_challenge()
+    assert old.same_physics
+    changed = {"game_version": "0.1.0", "distance_m": old.distance_m + 50.0}
+    board.append(encode_challenge(old.model_copy(update=changed)))
+    run.handle_event(key(pygame.K_ESCAPE))
+    build.handle_event(key(pygame.K_v, CTRL))
+    assert build.status is not None and "another version" in build.status[0]
+    frame(app)
+
+
 def test_take_their_vehicle_and_daily_seed(app: App, board: list[str]) -> None:
     build = _build(app)
     build.handle_event(key(pygame.K_d))

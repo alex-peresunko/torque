@@ -12,6 +12,7 @@ from torque.domain.design import LinkKind, VehicleDesign, WheelKind
 from torque.domain.parts import WheelSize
 from torque.game.scenes.build_scene import BuildScene
 from torque.game.scenes.run_scene import RunScene
+from torque.game.ui.widgets import ConfirmPrompt, TextPrompt
 from torque.physics.session import EndReason
 
 
@@ -96,6 +97,66 @@ def test_save_and_load_through_modals(app: App, tmp_path: Path) -> None:
     build.handle_event(key(pygame.K_DOWN))  # [starter] buggy -> mine
     build.handle_event(key(pygame.K_RETURN))
     assert build.editor.design.name == "mine"
+
+
+def _save_as(build: BuildScene, name: str) -> None:
+    build.handle_event(key(pygame.K_s, pygame.KMOD_CTRL))
+    assert isinstance(build.modal, TextPrompt)
+    build.modal.text = name
+    build.handle_event(key(pygame.K_RETURN))
+
+
+def test_saving_over_another_design_asks_first(app: App) -> None:
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    designs = app.ctx.designs
+    _save_as(build, "My car")
+    assert build.modal is None
+    first = designs.load("My car")
+    build.editor.design.add_node(3.0, 3.0)
+    _save_as(build, "My car")  # its own file: no question
+    assert build.modal is None
+    second = designs.load("My car")
+    assert second != first
+
+    build.handle_event(key(pygame.K_n, pygame.KMOD_CTRL))
+    _save_as(build, "My_car")  # another name, but the same file
+    assert isinstance(build.modal, ConfirmPrompt)
+    frame(app)
+    build.handle_event(key(pygame.K_ESCAPE))  # no: choose another name
+    assert isinstance(build.modal, TextPrompt)
+    assert designs.load("My car") == second
+    build.handle_event(key(pygame.K_RETURN))
+    build.handle_event(key(pygame.K_RETURN))  # yes, replace it
+    assert build.modal is None
+    assert len(designs.load("My car").nodes) == 1
+
+
+def test_undoing_a_load_does_not_hand_over_the_loaded_file(app: App) -> None:
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    _save_as(build, "one")
+    _save_as(build, "two")
+    build._load("one")
+    build.handle_event(key(pygame.K_z, pygame.KMOD_CTRL))
+    assert build.editor.design.name == "two"
+    _save_as(build, "one")
+    assert isinstance(build.modal, ConfirmPrompt)
+
+
+def test_broken_scores_do_not_stop_the_game(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
+    monkeypatch.setenv("TORQUE_HOME", str(tmp_path))
+    (tmp_path / "scores.json").write_text("{broken")
+    app = App()
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    assert build.status is not None and "scores.json.bad" in build.status[0]
+    frame(app)
+    pygame.quit()
 
 
 def test_escape_asks_before_quitting(app: App) -> None:

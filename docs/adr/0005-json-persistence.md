@@ -8,6 +8,8 @@
   and will migrate older ones when there are any.
 - Storage root: `$TORQUE_HOME`, or `~/.torque/` if unset. Designs go in `designs/<name>.json`;
   scores in `scores.json`, keyed by `<design-name>@<seed>`.
+- A `scores.json` that cannot be read is moved to `scores.json.bad` and the scores start empty:
+  the game must always start, and the player's data is never deleted.
 
 **Why.** The files are human-readable and diffable, can be used as test fixtures, and can evolve
 safely.

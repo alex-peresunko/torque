@@ -7,6 +7,7 @@ from tests.factories import make_buggy
 from torque.domain.inputs import InputEvent, InputKind
 from torque.domain.sharing import (
     CHALLENGE_PREFIX,
+    PHYSICS_VERSION,
     VEHICLE_PREFIX,
     Challenge,
     SharingError,
@@ -15,6 +16,7 @@ from torque.domain.sharing import (
     decode_design,
     encode_challenge,
     encode_design,
+    version_tag,
 )
 
 
@@ -52,6 +54,15 @@ def test_challenge_code_round_trips() -> None:
     assert code.startswith(CHALLENGE_PREFIX)
     assert decode_challenge(code) == challenge
     assert decode_any(code) == challenge
+
+
+def test_challenges_know_which_physics_they_were_driven_under() -> None:
+    challenge = _challenge()
+    assert not challenge.same_physics  # from before physics versions
+    now = challenge.model_copy(update={"game_version": version_tag("0.1.0")})
+    assert decode_challenge(encode_challenge(now)).same_physics
+    other = f"0.1.0+physics.{PHYSICS_VERSION + 1}"
+    assert not challenge.model_copy(update={"game_version": other}).same_physics
 
 
 def test_codes_survive_line_wrapping_and_whitespace() -> None:

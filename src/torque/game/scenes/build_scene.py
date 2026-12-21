@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Callable
+from pathlib import Path
 
 import pygame
 
@@ -111,12 +112,16 @@ class BuildScene(Scene):
         self.editor = BuildEditor(design, ctx.config.rules, ctx.catalog)
         self._saved_state = design.model_dump_json()
         """The design as last saved or loaded: anything else is unsaved work."""
+        self._file: Path | None = None
+        """The file this design was last saved to or loaded from: saving there needs no asking."""
         self.seed = random.randrange(1, 100_000)
         self.challenge: Challenge | None = None
         """A friend's run to beat; it is raced as a ghost on its own track."""
         self.challenge_verified = False
         self.modal: Modal | None = None
         self.status: tuple[str, theme.Color] | None = None
+        if ctx.scores.notice is not None:
+            self._say(ctx.scores.notice, theme.WARN)
         self.tool_buttons: dict[Tool, Button] = {}
         self.buttons: list[Button] = []
         self.resize((display.width, display.height))
@@ -239,7 +244,8 @@ class BuildScene(Scene):
     def has_unsaved_changes(self) -> bool:
         return self.editor.design.model_dump_json() != self._saved_state
 
-    def _mark_saved(self) -> None:
+    def _mark_saved(self, file: Path | None = None) -> None:
+        self._file = file
         self._saved_state = self.editor.design.model_dump_json()
 
     def confirm_quit(self) -> None:
@@ -256,12 +262,35 @@ class BuildScene(Scene):
             self.nav.quit()
 
     def _open_save(self) -> None:
-        self.modal = TextPrompt("Save design as:", self.editor.design.name, self._save_as)
+        self._ask_name(self.editor.design.name)
+
+    def _ask_name(self, name: str) -> None:
+        self.modal = TextPrompt("Save design as:", name, self._save_as)
 
     def _save_as(self, name: str | None) -> None:
         self.modal = None
         if name is None:
             return
+        designs = self.ctx.designs
+        path = designs.path_for(name)
+        # an undone load brings back another design: its name no longer matches the file
+        is_own_file = path == self._file == designs.path_for(self.editor.design.name)
+        if designs.exists(name) and not is_own_file:
+
+            def answered(yes: bool) -> None:
+                if yes:
+                    self._write_as(name)
+                else:
+                    self._ask_name(name)  # back to choosing a name
+
+            self.modal = ConfirmPrompt(
+                "Replace saved design?", f"{path.stem} is already saved.", "replace", answered
+            )
+            return
+        self._write_as(name)
+
+    def _write_as(self, name: str) -> None:
+        self.modal = None
         if name != self.editor.design.name:
             self.editor.rename(name)
         try:
@@ -269,7 +298,7 @@ class BuildScene(Scene):
         except OSError as exc:
             self._say(f"Save failed: {exc}", theme.ERROR)
             return
-        self._mark_saved()
+        self._mark_saved(path)
         self._say(f"Saved to {path}", theme.OK)
         self.ctx.audio.play("confirm")
 
@@ -282,6 +311,7 @@ class BuildScene(Scene):
         self.modal = None
         if name is None:
             return
+        file: Path | None = None
         try:
             if name.startswith(_BUILTIN_PREFIX):
                 base = name.removeprefix(_BUILTIN_PREFIX)
@@ -289,11 +319,12 @@ class BuildScene(Scene):
                 design = design.model_copy(deep=True)
             else:
                 design = self.ctx.designs.load(name)
+                file = self.ctx.designs.path_for(name)
         except (PersistenceError, StopIteration) as exc:
             self._say(f"Load failed: {exc}", theme.ERROR)
             return
         self.editor.replace_design(design)
-        self._mark_saved()
+        self._mark_saved(file)
         self._say(f"Loaded {design.name}.", theme.OK)
         self.ctx.audio.play("confirm")
 
@@ -325,18 +356,17 @@ class BuildScene(Scene):
 
     def import_design(self, design: VehicleDesign) -> None:
         """Load a shared vehicle and save it, under a fresh name if the name is taken."""
-        taken = set(self.ctx.designs.list_names())
         base, n = design.name, 2
-        while self.ctx.designs.path_for(design.name).stem in taken:
+        while self.ctx.designs.exists(design.name):
             design = design.model_copy(update={"name": f"{base} ({n})"})
             n += 1
         self.editor.replace_design(design)
         try:
-            self.ctx.designs.save(design)
+            path = self.ctx.designs.save(design)
         except OSError as exc:
             self._say(f"Imported {design.name}, but saving failed: {exc}", theme.WARN)
         else:
-            self._mark_saved()
+            self._mark_saved(path)
             self._say(f"Imported {design.name}.", theme.OK)
         self.ctx.audio.play("confirm")
 
@@ -351,7 +381,12 @@ class BuildScene(Scene):
         self.seed = challenge.seed
         self.challenge = challenge
         who = challenge.nickname or "A friend"
-        note = "" if self.challenge_verified else " (could not verify it)"
+        if self.challenge_verified:
+            note = ""
+        elif challenge.same_physics:
+            note = " (could not verify it)"
+        else:
+            note = " on another version of the game, so it can't be verified"
         self._say(
             f"{who} reached {challenge.distance_m:.1f} m on track {challenge.seed}{note}. Beat it!",
             theme.OK if self.challenge_verified else theme.WARN,
@@ -719,7 +754,11 @@ class BuildScene(Scene):
         who = challenge.nickname or "a friend"
         draw_text(canvas, fonts.bold, f"{who}  {challenge.distance_m:.1f} m", (x, y + 16))
         verified = self.challenge_verified
-        mark, color = ("verified", theme.OK) if verified else ("unverified", theme.WARN)
+        if verified:
+            mark, color = "verified", theme.OK
+        else:
+            mark = "unverified" if challenge.same_physics else "other version"
+            color = theme.WARN
         draw_text(canvas, fonts.small, mark, (right, y + 18), color, anchor="topright")
         return y + 44
 

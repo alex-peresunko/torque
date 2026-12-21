@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from torque.domain.design import VehicleDesign
+
+log = logging.getLogger(__name__)
 
 SCORES_SCHEMA_VERSION = 1
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9_\-]+")
@@ -51,6 +54,10 @@ class DesignRepository:
     def path_for(self, name: str) -> Path:
         return self._root / f"{safe_name(name)}.json"
 
+    def exists(self, name: str) -> bool:
+        """Whether saving under ``name`` would replace a file ("My car" is "My_car" on disk)."""
+        return self.path_for(name).exists()
+
     def save(self, design: VehicleDesign) -> Path:
         self._root.mkdir(parents=True, exist_ok=True)
         path = self.path_for(design.name)
@@ -74,7 +81,7 @@ class DesignRepository:
 def load_design_file(path: Path) -> VehicleDesign:
     try:
         return VehicleDesign.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, ValidationError) as exc:
+    except (OSError, ValueError) as exc:  # ValueError: bad JSON, bad content or bad UTF-8
         raise PersistenceError(f"cannot load design {path}: {exc}") from exc
 
 
@@ -100,10 +107,16 @@ class _ScoreFile(BaseModel):
 
 
 class ScoreRepository:
-    """Best distance per (design name, terrain seed), stored in one JSON file."""
+    """Best distance per (design name, terrain seed), stored in one JSON file.
+
+    A file that cannot be read never stops the game: it is moved aside, not deleted, and the
+    scores start empty. :attr:`notice` then says so in words for the player."""
 
     def __init__(self, path: Path) -> None:
         self._path = path
+        self.notice: str | None = None
+        self._writable = True
+        """False when an unreadable file could not be moved: never write over it."""
         self._data = self._read()
 
     @staticmethod
@@ -129,13 +142,33 @@ class ScoreRepository:
             return _ScoreFile()
         try:
             data = _ScoreFile.model_validate_json(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValidationError) as exc:
-            raise PersistenceError(f"cannot load scores {self._path}: {exc}") from exc
+        except (OSError, ValueError) as exc:  # ValueError: bad JSON, bad content or bad UTF-8
+            log.warning("cannot load scores %s: %s", self._path, exc)
+            return self._start_over("Your best scores could not be read")
         if data.schema_version > SCORES_SCHEMA_VERSION:
-            raise PersistenceError(f"scores schema v{data.schema_version} is not supported")
+            return self._start_over("Your best scores are from a newer version")
         return data
 
+    def _start_over(self, problem: str) -> _ScoreFile:
+        """Move the file to the first free ``scores.json.bad``, ``.bad2``... and start empty."""
+        n = 1
+        while (
+            aside := self._path.with_name(f"{self._path.name}.bad{n if n > 1 else ''}")
+        ).exists():
+            n += 1
+        try:
+            self._path.rename(aside)
+        except OSError as exc:
+            log.warning("cannot move %s aside: %s", self._path, exc)
+            self._writable = False
+            self.notice = f"{problem}. New ones won't be saved."
+        else:
+            self.notice = f"{problem}. Starting fresh; the old file is now {aside.name}."
+        return _ScoreFile()
+
     def _write(self) -> None:
+        if not self._writable:
+            return
         self._path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path.with_suffix(".json.tmp")
         tmp.write_text(self._data.model_dump_json(indent=2), encoding="utf-8")
@@ -181,5 +214,5 @@ class ProfileRepository:
             return Profile()
         try:
             return Profile.model_validate_json(self._path.read_text(encoding="utf-8"))
-        except OSError, ValidationError:
+        except OSError, ValueError:
             return Profile()  # a broken profile is not worth refusing to start over
