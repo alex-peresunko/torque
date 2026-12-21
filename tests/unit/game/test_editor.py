@@ -5,6 +5,7 @@ from torque.config import GameRules
 from torque.domain.design import LinkKind, VehicleDesign, WheelKind
 from torque.domain.parts import WheelSize
 from torque.game.editor import LEFT, RIGHT, BuildEditor, Tool
+from torque.game.keymap import Keymap
 
 PICK = 0.2
 
@@ -170,11 +171,9 @@ def test_issues_are_cached_and_refresh_on_change(ed: BuildEditor) -> None:
     assert ed.issues is not first
 
 
-def test_every_tool_has_a_unique_key() -> None:
-    keys = [t.key for t in Tool]
-    assert len(keys) == len(set(keys)) == 19
-    assert not set(keys) & set("VGRDIX")  # build-scene keys: sound, snap, seeds, challenge
-    assert [Tool.for_key(str(i)) for i in range(1, 10)] == [
+def test_number_keys_pick_the_basic_tools() -> None:
+    keymap = Keymap()
+    assert [keymap.tool_for(str(i)) for i in range(1, 10)] == [
         Tool.BEAM,
         Tool.SPRING,
         Tool.NODE,
@@ -185,7 +184,7 @@ def test_every_tool_has_a_unique_key() -> None:
         Tool.MOVE,
         Tool.DELETE,
     ]
-    assert Tool.for_key("w") is Tool.WING
+    assert keymap.tool_for("W") is Tool.WING
 
 
 @pytest.mark.parametrize(

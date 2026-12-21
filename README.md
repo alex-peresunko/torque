@@ -61,7 +61,11 @@ New here? Press `F1` for a one-minute tutorial, or load one of the starter vehic
 | `I` / `X` | With a challenge pasted: take their vehicle / drop the challenge |
 | `V` | Sound on / off (also in run mode) |
 | `F1` | Start / close the tutorial |
+| `F2` | Settings: volume, sound and your own keys (also in run mode) |
 | `Enter` / `Space` | Run (only when there are no errors in the side panel) |
+
+`F2` can change every single-key shortcut here and in run mode. `Ctrl` shortcuts, `Enter`, `Esc`,
+the arrow keys and `B` in run mode stay as they are. Settings are kept in `~/.torque/settings.json`.
 
 Rules:
 - every design needs exactly one **core** (the driver);

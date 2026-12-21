@@ -17,6 +17,7 @@ from torque.domain.persistence import PersistenceError
 from torque.domain.sharing import Challenge, SharingError, decode_any, encode_design
 from torque.domain.validation import Severity, has_errors
 from torque.game.editor import LEFT, BuildEditor, Tool
+from torque.game.keymap import Action, Group
 from torque.game.render.camera import Camera
 from torque.game.render.canvas import Canvas
 from torque.game.render.draw import draw_design, draw_ground
@@ -25,6 +26,7 @@ from torque.game.tutorial import CORE_AT, STEPS, Tutorial
 from torque.game.ui import theme
 from torque.game.ui.clipboard import copy_text, paste_text
 from torque.game.ui.icons import draw_tool_icon
+from torque.game.ui.settings_panel import SettingsPanel, draw_sliders_icon, key_name
 from torque.game.ui.widgets import (
     Button,
     ConfirmPrompt,
@@ -55,8 +57,9 @@ _ROW_H = 34
 _PICK_PX = 14
 _TOOLS_Y = 82
 _BUILTIN_PREFIX = "[starter] "
+_SEED_ACTIONS = (Action.PREV_SEED, Action.NEXT_SEED, Action.RANDOM_SEED, Action.DAILY)
 
-Modal = TextPrompt | ListPicker | ConfirmPrompt
+Modal = TextPrompt | ListPicker | ConfirmPrompt | SettingsPanel
 
 
 def _ctrl(event: pygame.event.Event) -> bool:
@@ -183,7 +186,7 @@ class BuildScene(Scene):
                 ),
                 tool.short_label,
                 self._tool_setter(tool),
-                hotkey_hint=tool.key,
+                hotkey_hint=self.ctx.keymap.tool_key(tool),
                 icon=self._icon_painter(tool),
                 tile=True,
             )
@@ -206,7 +209,10 @@ class BuildScene(Scene):
             self.buttons.append(Button(rect, label, action, hotkey_hint=hint))
         y += -(-len(actions) // 2) * _ROW_H
         self.snap_button = Button(
-            pygame.Rect(x, y, w, _ROW_H - 4), "Grid snap", self._toggle_snap, hotkey_hint="G"
+            pygame.Rect(x, y, w, _ROW_H - 4),
+            "Grid snap",
+            self._toggle_snap,
+            hotkey_hint=self.ctx.keymap.label(Action.SNAP),
         )
         self.buttons.append(self.snap_button)
         self.run_button = Button(
@@ -217,6 +223,9 @@ class BuildScene(Scene):
             primary=True,
         )
         self.buttons.append(self.run_button)
+        self.buttons.append(
+            Button(pygame.Rect(158, 18, 40, 28), "", self._open_settings, icon=draw_sliders_icon)
+        )
 
     @staticmethod
     def _icon_painter(tool: Tool) -> IconPainter:
@@ -287,6 +296,12 @@ class BuildScene(Scene):
         self.modal = None
         if yes:
             self.nav.quit()
+
+    def _open_settings(self) -> None:
+        self.modal = self.settings_panel(self._layout_buttons, self._close_modal)
+
+    def _close_modal(self) -> None:
+        self.modal = None
 
     def _open_save(self) -> None:
         self._ask_name(self.editor.design.name)
@@ -518,36 +533,48 @@ class BuildScene(Scene):
             if key in ctrl_actions:
                 ctrl_actions[key]()
             return
-        tool = Tool.for_key(pygame.key.name(key))
+        if key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+            self._run()
+            return
+        if key == pygame.K_ESCAPE:
+            self.confirm_quit()
+            return
+        if key == pygame.K_F1:
+            self._toggle_tutorial()
+            return
+        if key == pygame.K_F2:
+            self._open_settings()
+            return
+        name = key_name(key)
+        tool = self.ctx.keymap.tool_for(name)
         if tool is not None:
             if tool is not self.editor.tool:
                 self.ctx.audio.play("select", 0.7)
             self.editor.tool = tool
-        elif key == pygame.K_v:
-            on = self.ctx.audio.toggle_mute()
-            self._say(f"Sound {'on' if on else 'off'}.")
-            self.ctx.audio.play("select", 0.7)
-        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-            self._run()
-        elif key == pygame.K_F1:
-            self._toggle_tutorial()
-        elif key == pygame.K_g:
-            self._toggle_snap()
-        elif key == pygame.K_LEFTBRACKET:
-            self._set_seed(max(1, self.seed - 1))
-        elif key == pygame.K_RIGHTBRACKET:
-            self._set_seed(self.seed + 1)
-        elif key == pygame.K_r:
-            self._set_seed(random.randrange(1, 100_000))
-        elif key == pygame.K_d:
-            self._set_seed(daily_seed(today()))
-            self._say(f"Daily challenge track for {today().isoformat()}.", theme.OK)
-        elif key == pygame.K_i:
-            self._take_their_vehicle()
-        elif key == pygame.K_x:
-            self._drop_challenge()
-        elif key == pygame.K_ESCAPE:
-            self.confirm_quit()
+            return
+        self._act(self.ctx.keymap.action_for(name, Group.BUILD))
+
+    def _act(self, action: Action | None) -> None:
+        match action:
+            case Action.SOUND:
+                on = self.toggle_sound()
+                self._say(f"Sound {'on' if on else 'off'}.")
+                self.ctx.audio.play("select", 0.7)
+            case Action.SNAP:
+                self._toggle_snap()
+            case Action.PREV_SEED:
+                self._set_seed(max(1, self.seed - 1))
+            case Action.NEXT_SEED:
+                self._set_seed(self.seed + 1)
+            case Action.RANDOM_SEED:
+                self._set_seed(random.randrange(1, 100_000))
+            case Action.DAILY:
+                self._set_seed(daily_seed(today()))
+                self._say(f"Daily challenge track for {today().isoformat()}.", theme.OK)
+            case Action.TAKE_VEHICLE:
+                self._take_their_vehicle()
+            case Action.DROP_CHALLENGE:
+                self._drop_challenge()
 
     def update(self, dt: float) -> None:
         for tool, button in self.tool_buttons.items():
@@ -768,7 +795,7 @@ class BuildScene(Scene):
                 theme.OK,
                 text_color=theme.PANEL,
             )
-        y = self._draw_keycaps(canvas, ("[", "]", "R", "D"), right, y + 17) + 29
+        y = self._draw_keycaps(canvas, self._keys(*_SEED_ACTIONS), right, y + 17) + 29
         if self.challenge is not None:
             y = self._draw_challenge(canvas, self.challenge, x, y, right)
         best = self.ctx.scores.best(design.name, self.seed)
@@ -794,6 +821,9 @@ class BuildScene(Scene):
 
         self._draw_tool_card(canvas, pygame.Rect(x - 6, self.height - 206, inner + 12, 190))
 
+    def _keys(self, *actions: Action) -> tuple[str, ...]:
+        return tuple(self.ctx.keymap.label(a) for a in actions)
+
     def _draw_keycaps(self, canvas: Canvas, keys: tuple[str, ...], right: int, y: int) -> int:
         """Right-aligned row of key caps; returns ``y``."""
         font = self.ctx.fonts.label
@@ -807,7 +837,9 @@ class BuildScene(Scene):
     ) -> int:
         fonts = self.ctx.fonts
         draw_label(canvas, fonts.label, "Challenge", (x, y), theme.OK)
-        self._draw_keycaps(canvas, ("I", "X"), right, y - 3)
+        self._draw_keycaps(
+            canvas, self._keys(Action.TAKE_VEHICLE, Action.DROP_CHALLENGE), right, y - 3
+        )
         who = challenge.nickname or "a friend"
         draw_text(canvas, fonts.bold, f"{who}  {challenge.distance_m:.1f} m", (x, y + 16))
         verified = self.challenge_verified
@@ -838,14 +870,16 @@ class BuildScene(Scene):
             anchor="midleft",
         )
         y = icon.bottom + 8
-        for line in wrap_text(fonts.small, tool.hint, card.width - 28):
+        actuate, rocket = self._keys(Action.ACTUATE, Action.ROCKET)
+        hint = tool.hint.format(actuate=actuate, rocket=rocket)
+        for line in wrap_text(fonts.small, hint, card.width - 28):
             draw_text(canvas, fonts.small, line, (card.x + 14, y), theme.TEXT)
             y += 18
         y = card.bottom - 3 * 26 - 6
         for hints in (
             [("RMB", "delete"), ("Wheel", "zoom"), ("F1", "help")],
             [("Ctrl|Z", "undo"), ("Ctrl|Y", "redo")],
-            [("Enter", "run"), ("V", "sound"), ("Esc", "quit")],
+            [("Enter", "run"), ("F2", "settings"), ("Esc", "quit")],
         ):
             draw_key_hints(canvas, fonts, hints, (card.x + 14, y), theme.TEXT_DIM)
             y += 26

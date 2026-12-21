@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pygame
 
 from torque.config import Config
@@ -14,10 +16,12 @@ from torque.domain.persistence import (
     default_data_dir,
     load_builtin_designs,
 )
+from torque.domain.settings import SettingsRepository
 from torque.domain.sharing import Challenge
 from torque.game.audio import synth
 from torque.game.audio.mixer import Audio
 from torque.game.display import SoftwareDisplay, open_display
+from torque.game.keymap import Keymap
 from torque.game.render.canvas import Canvas
 from torque.game.scenes.base import GameContext, Scene
 from torque.game.scenes.build_scene import BuildScene
@@ -44,6 +48,14 @@ class App:
         pygame.init()
         pygame.display.set_caption(self.config.display.title)
         data_dir = default_data_dir()
+        settings = SettingsRepository(data_dir / "settings.json")
+        chosen = settings.settings
+        audio = self.config.audio
+        audio = replace(
+            audio,
+            enabled=audio.enabled and not chosen.muted,
+            volume=audio.volume if chosen.volume is None else chosen.volume,
+        )
         builtin = tuple(load_builtin_designs())
         self.ctx = GameContext(
             config=self.config,
@@ -52,8 +64,10 @@ class App:
             designs=DesignRepository(data_dir / "designs"),
             scores=ScoreRepository(data_dir / "scores.json"),
             builtin_designs=builtin,
-            audio=Audio(self.config.audio),
+            audio=Audio(audio),
             profile=ProfileRepository(data_dir / "profile.json"),
+            settings=settings,
+            keymap=Keymap(chosen.keys),
         )
         first = builtin[0].model_copy(deep=True) if builtin else VehicleDesign()
         self.build_scene = BuildScene(self.ctx, self, first)

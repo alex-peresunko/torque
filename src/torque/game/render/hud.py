@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import pygame
 
+from torque.game.keymap import Action, Keymap
 from torque.game.render.canvas import Canvas, Frozen
 from torque.game.render.draw import ground_palette
 from torque.game.ui import theme
@@ -26,30 +27,34 @@ from torque.physics.tricks import Trick, TrickKind, TrickStats
 from torque.physics.vehicle import Vehicle
 from torque.physics.wind import WindLevel
 
-RUN_HINTS = [
-    ("M", "auto / manual"),
-    ("A|D", "throttle"),
-    ("R", "restart"),
-    ("Esc", "build"),
-    ("Wheel", "zoom"),
-    ("F", "speed"),
-    ("V", "sound"),
-]
 _WIND_PILL_MS = 3.0
 """Show the wind badge once the wind at the driver is at least this strong (m/s)."""
 _WIND_STRONG_MS = 8.0
 """The badge turns to a warning from this wind speed (m/s)."""
 _THIN_AIR_SHARE = 0.9
 """Show the thin-air badge once wings have less than this share of their lift."""
-THRUST_HINT = ("Space", "light rocket")
-ACTUATE_HINT = ("W", "pistons / hinges")
 
 
-def run_hints(*, thrusters: bool, actuators: bool) -> list[tuple[str, str]]:
+def run_hints(keymap: Keymap, *, thrusters: bool, actuators: bool) -> list[tuple[str, str]]:
     """Key hints for the run bar: the part controls only when the vehicle has those parts."""
-    extra = [THRUST_HINT] if thrusters else []
-    extra += [ACTUATE_HINT] if actuators else []
-    return [*RUN_HINTS[:2], *extra, *RUN_HINTS[2:]]
+    key = keymap.label
+    hints = [
+        (key(Action.THROTTLE_MODE), "auto / manual"),
+        (f"{key(Action.BACKWARD)}|{key(Action.FORWARD)}", "throttle"),
+    ]
+    if thrusters:
+        hints.append((key(Action.ROCKET), "light rocket"))
+    if actuators:
+        hints.append((key(Action.ACTUATE), "pistons / hinges"))
+    return [
+        *hints,
+        (key(Action.RESTART), "restart"),
+        ("Esc", "build"),
+        ("Wheel", "zoom"),
+        (key(Action.SPEED), "speed"),
+        (key(Action.SOUND), "sound"),
+        ("F2", "settings"),
+    ]
 
 
 _REASON_COLORS: dict[EndReason, theme.Color] = {
@@ -94,6 +99,7 @@ def draw_hud(
     best_m: float | None,
     zone: Zone | None = None,
     *,
+    keymap: Keymap,
     rival: Rival | None = None,
     speed: int = 1,
 ) -> None:
@@ -106,7 +112,7 @@ def draw_hud(
     elif best_m is not None and best_m > 0:
         _draw_progress(canvas, fonts, session.distance, best_m)
     if session.result is None:
-        _draw_hint_bar(canvas, fonts, session)
+        _draw_hint_bar(canvas, fonts, session, keymap)
 
 
 def _draw_stats_card(
@@ -424,9 +430,9 @@ def draw_toast(canvas: Canvas, fonts: theme.Fonts, text: str, color: theme.Color
     draw_text(canvas, font, text, (pill.x + 30, pill.centery), theme.TEXT, anchor="midleft")
 
 
-def _draw_hint_bar(canvas: Canvas, fonts: theme.Fonts, session: RunSession) -> None:
+def _draw_hint_bar(canvas: Canvas, fonts: theme.Fonts, session: RunSession, keymap: Keymap) -> None:
     vehicle = session.vehicle
-    hints = run_hints(thrusters=bool(vehicle.thrusters), actuators=vehicle.has_actuators)
+    hints = run_hints(keymap, thrusters=bool(vehicle.thrusters), actuators=vehicle.has_actuators)
     height = 34
     y = canvas.get_height() - _MARGIN - height
     end = key_hints_width(fonts, hints)

@@ -10,6 +10,7 @@ from torque import __version__
 from torque.domain.design import VehicleDesign
 from torque.domain.sharing import Challenge, encode_challenge, version_tag
 from torque.game.audio.run_sounds import RunSounds
+from torque.game.keymap import Action, Group
 from torque.game.render.backdrop import Backdrop, scenery_at, sun_position
 from torque.game.render.birds_fx import draw_birds
 from torque.game.render.camera import Camera
@@ -47,6 +48,7 @@ from torque.game.render.water_fx import Splashes, draw_water
 from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.ui import theme
 from torque.game.ui.clipboard import copy_text
+from torque.game.ui.settings_panel import SettingsPanel, key_code, key_name
 from torque.game.ui.widgets import Button, ConfirmPrompt, TextPrompt, draw_pill
 from torque.physics.interpolation import PoseHistory
 from torque.physics.replay import ReplayDriver
@@ -106,7 +108,7 @@ class RunScene(Scene):
         self.seed = seed
         self.challenge = challenge if challenge is not None and challenge.seed == seed else None
         self.ghost: ReplayDriver | None = None
-        self.modal: TextPrompt | ConfirmPrompt | None = None
+        self.modal: TextPrompt | ConfirmPrompt | SettingsPanel | None = None
         self.toast: tuple[str, theme.Color, float] | None = None
         display = ctx.config.display
         size = (display.width, display.height)
@@ -118,11 +120,18 @@ class RunScene(Scene):
         self._results_bg: Frozen | None = None
         retry, share, build = results_buttons(results_card(size))
         self.result_buttons = [
-            Button(retry, "Retry", self._start, hotkey_hint="R", primary=True),
+            Button(retry, "Retry", self._start, primary=True),
             Button(share, "Share", self.share, centered=True),
             Button(build, "Build", self.nav.open_build, centered=True),
         ]
+        self._show_keys()
         self._start()
+
+    def _show_keys(self) -> None:
+        self.result_buttons[0].hotkey_hint = self.ctx.keymap.label(Action.RESTART)
+
+    def _close_modal(self) -> None:
+        self.modal = None
 
     def resize(self, size: tuple[int, int]) -> None:
         if size == self.backdrop.size:
@@ -259,23 +268,38 @@ class RunScene(Scene):
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_ESCAPE, pygame.K_b):
                 self._leave()
-            elif event.key == pygame.K_r or (event.key == pygame.K_SPACE and self.showing_results):
+            elif event.key == pygame.K_F2:
+                self.modal = self.settings_panel(self._show_keys, self._close_modal)
+            elif event.key == pygame.K_SPACE and self.showing_results:
                 self._start()
-            elif event.key == pygame.K_m and not self.session.is_over:
-                mode = self.session.toggle_throttle_mode()
-                self._manual = mode is ThrottleMode.MANUAL
-            elif event.key == pygame.K_w:
-                self.session.toggle_actuators()
-            elif event.key == pygame.K_SPACE:
-                self.session.ignite()
-            elif event.key == pygame.K_v:
-                self.ctx.audio.toggle_mute()
-            elif event.key == pygame.K_f:
-                self.cycle_speed()
-            elif event.key == pygame.K_c and self.showing_results:
-                self.share()
+            else:
+                self._act(self.ctx.keymap.action_for(key_name(event.key), Group.RUN))
         elif event.type == pygame.MOUSEWHEEL:
             self.camera.zoom(1.1**event.y)
+
+    def _act(self, action: Action | None) -> None:
+        match action:
+            case Action.RESTART:
+                self._start()
+            case Action.THROTTLE_MODE if not self.session.is_over:
+                mode = self.session.toggle_throttle_mode()
+                self._manual = mode is ThrottleMode.MANUAL
+            case Action.ACTUATE:
+                self.session.toggle_actuators()
+            case Action.ROCKET:
+                self.session.ignite()
+            case Action.SOUND:
+                self.toggle_sound()
+            case Action.SPEED:
+                self.cycle_speed()
+            case Action.SHARE if self.showing_results:
+                self.share()
+
+    def _held(self, action: Action, arrow: int) -> bool:
+        """Whether the action's key, or its arrow key, is down."""
+        keys = pygame.key.get_pressed()
+        code = key_code(self.ctx.keymap.key(action))
+        return bool(keys[arrow] or (code is not None and keys[code]))
 
     def _leave(self) -> None:
         """Back to the build screen; a run still going asks first (the modal pauses it)."""
@@ -301,9 +325,8 @@ class RunScene(Scene):
             self.nav.open_build()
 
     def update(self, dt: float) -> None:
-        keys = pygame.key.get_pressed()
-        forward = keys[pygame.K_d] or keys[pygame.K_RIGHT]
-        backward = keys[pygame.K_a] or keys[pygame.K_LEFT]
+        forward = self._held(Action.FORWARD, pygame.K_RIGHT)
+        backward = self._held(Action.BACKWARD, pygame.K_LEFT)
         self.session.set_manual_throttle(float(forward) - float(backward))
 
         self.backdrop.update(dt)
@@ -311,7 +334,7 @@ class RunScene(Scene):
             text, color, age = self.toast
             self.toast = (text, color, age + dt) if age + dt < _TOAST_S else None
         if self.modal is not None:
-            return  # the run is over while the nickname prompt is open; nothing to simulate
+            return  # a question or the settings are open: the run waits
         speed = self.ctx.prefs.speed
         scale = self._time_scale(dt)
         steps = self.stepper.consume(dt * scale, speed)
@@ -390,6 +413,7 @@ class RunScene(Scene):
             self.session,
             self.best_m,
             self.zone,
+            keymap=self.ctx.keymap,
             rival=rival,
             speed=self.ctx.prefs.speed,
         )

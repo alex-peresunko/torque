@@ -10,6 +10,7 @@
   scores in `scores.json`, keyed by `<design-name>@<seed>`.
 - A `scores.json` that cannot be read is moved to `scores.json.bad` and the scores start empty:
   the game must always start, and the player's data is never deleted.
+- Settings (volume, mute, changed keys) live in `settings.json`. An unreadable one means defaults.
 
 **Why.** The files are human-readable and diffable, can be used as test fixtures, and can evolve
 safely.

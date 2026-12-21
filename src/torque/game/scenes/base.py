@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -12,9 +13,12 @@ from torque.config import Config
 from torque.domain.design import VehicleDesign
 from torque.domain.parts import Catalog
 from torque.domain.persistence import DesignRepository, ProfileRepository, ScoreRepository
+from torque.domain.settings import SettingsRepository
 from torque.domain.sharing import Challenge
 from torque.game.audio.mixer import Audio
+from torque.game.keymap import Keymap
 from torque.game.render.canvas import Canvas
+from torque.game.ui.settings_panel import SettingsPanel
 from torque.game.ui.theme import Fonts
 
 
@@ -36,6 +40,8 @@ class GameContext:
     builtin_designs: tuple[VehicleDesign, ...]
     audio: Audio
     profile: ProfileRepository
+    settings: SettingsRepository
+    keymap: Keymap
     prefs: RunPrefs = field(default_factory=RunPrefs)
 
 
@@ -59,6 +65,18 @@ class Scene(ABC):
 
     def resize(self, size: tuple[int, int]) -> None:  # noqa: B027 - optional hook
         """Lay the scene out again for a window of ``size`` pixels."""
+
+    def toggle_sound(self) -> bool:
+        """Switch sound on or off, for next time too. Returns True if it is now on."""
+        on = self.ctx.audio.toggle_mute()
+        self.ctx.settings.update(muted=not on)
+        return on
+
+    def settings_panel(
+        self, on_change: Callable[[], None], on_close: Callable[[], None]
+    ) -> SettingsPanel:
+        ctx = self.ctx
+        return SettingsPanel(ctx.audio, ctx.keymap, ctx.settings, on_change, on_close)
 
     @abstractmethod
     def handle_event(self, event: pygame.event.Event) -> None: ...

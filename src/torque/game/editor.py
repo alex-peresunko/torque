@@ -52,22 +52,18 @@ class Tool(StrEnum):
 
     @property
     def key(self) -> str:
-        """Keyboard shortcut, as printed on the key."""
+        """Default keyboard shortcut (the player's own are in ``keymap.py``)."""
         return _INFO[self][2]
 
     @property
     def hint(self) -> str:
+        """How to use it. ``{actuate}`` and ``{rocket}`` stand for the keys of those actions."""
         return _INFO[self][3]
 
     @property
     def link_kind(self) -> LinkKind | None:
         """The kind of link this tool draws, if it is a link tool."""
         return _LINK_TOOLS.get(self)
-
-    @classmethod
-    def for_key(cls, key: str) -> Tool | None:
-        key = key.upper()
-        return next((t for t in cls if t.key == key), None)
 
 
 _LINK_TOOLS = {
@@ -111,7 +107,7 @@ _INFO: dict[Tool, tuple[str, str, str, str]] = {
         "Piston",
         "Piston",
         "P",
-        "Drag between nodes to add a piston. In a run, W extends every piston "
+        "Drag between nodes to add a piston. In a run, {actuate} extends every piston "
         "by half its length and back.",
     ),
     Tool.WING: (
@@ -167,7 +163,7 @@ _INFO: dict[Tool, tuple[str, str, str, str]] = {
         "Rocket",
         "T",
         "Click a beam, wing or skid near the end it should push toward. Click it "
-        "again to flip. Each rocket burns once: Space lights the next one, in the "
+        "again to flip. Each rocket burns once: {rocket} lights the next one, in the "
         "numbered order you placed them.",
     ),
     Tool.HINGE: (
@@ -175,7 +171,7 @@ _INFO: dict[Tool, tuple[str, str, str, str]] = {
         "Hinge",
         "H",
         "Click a node where two beams meet, nearer the arm that should swing. "
-        "Click again to flip. W swings it 90° in a run.",
+        "Click again to flip. {actuate} swings it 90° in a run.",
     ),
     Tool.BALLOON: (
         "Balloon",

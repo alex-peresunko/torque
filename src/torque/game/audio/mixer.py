@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from functools import cache
 
 import numpy as np
@@ -72,17 +73,31 @@ class Audio:
         return self._format[0]
 
     @property
+    def level(self) -> float:
+        """The master volume the player chose, muted or not."""
+        return self.config.volume
+
+    def set_volume(self, level: float) -> None:
+        """Change the master volume (0..1), including for sounds already looping."""
+        self.config = replace(self.config, volume=max(0.0, min(1.0, level)))
+        self._reapply()
+
+    @property
     def volume(self) -> float:
+        """What is heard: the master volume, or 0 when muted."""
         return 0.0 if self.muted else self.config.volume
 
     def toggle_mute(self) -> bool:
         """Switch sound off or on. Returns True if sound is now on."""
         self.muted = not self.muted
+        self._reapply()
+        return not self.muted
+
+    def _reapply(self) -> None:
         for name, level in self._levels.items():
             self._apply_loop(name, level)
         for name, level in self._stream_levels.items():
             self._streams[name].set_volume(level * self.volume)
-        return not self.muted
 
     def play(self, name: str, volume: float = 1.0) -> None:
         """Play a one-shot sound at ``volume`` (0..1, times the master volume)."""
