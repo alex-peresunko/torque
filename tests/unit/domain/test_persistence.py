@@ -42,7 +42,8 @@ def test_corrupt_design_raises(tmp_path: Path) -> None:
 
 def test_builtin_designs_load_and_are_valid() -> None:
     designs = load_builtin_designs()
-    assert "starter_buggy" in [d.name for d in designs]
+    assert len(designs) >= 4
+    assert designs[0].name == "starter_buggy"  # the game opens with it
     for design in designs:
         assert not has_errors(validate(design, GameRules())), design.name
 

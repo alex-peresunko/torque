@@ -85,14 +85,18 @@ def load_design_file(path: Path) -> VehicleDesign:
         raise PersistenceError(f"cannot load design {path}: {exc}") from exc
 
 
+FIRST_DESIGN = "starter_buggy"
+
+
 def load_builtin_designs() -> list[VehicleDesign]:
-    """Starter designs shipped inside the package (``torque/assets/designs``)."""
+    """Starter designs shipped inside the package (``torque/assets/designs``): the one the
+    game opens with first, then the rest by name."""
     root = resources.files("torque") / "assets" / "designs"
     designs = []
-    for entry in sorted(root.iterdir(), key=lambda e: e.name):
+    for entry in root.iterdir():
         if entry.name.endswith(".json"):
             designs.append(VehicleDesign.model_validate_json(entry.read_text(encoding="utf-8")))
-    return designs
+    return sorted(designs, key=lambda d: (d.name != FIRST_DESIGN, d.name))
 
 
 class ScoreEntry(BaseModel):

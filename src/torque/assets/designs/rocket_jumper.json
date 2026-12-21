@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "name": "rocket_jumper",
+  "nodes": [
+    {
+      "id": 1,
+      "x": -1.5,
+      "y": 0.5,
+      "ballast": 0,
+      "batteries": 0,
+      "is_core": false
+    },
+    {
+      "id": 2,
+      "x": 1.5,
+      "y": 0.5,
+      "ballast": 0,
+      "batteries": 0,
+      "is_core": false
+    },
+    {
+      "id": 3,
+      "x": -0.75,
+      "y": 1.25,
+      "ballast": 0,
+      "batteries": 0,
+      "is_core": false
+    },
+    {
+      "id": 4,
+      "x": 0.75,
+      "y": 1.25,
+      "ballast": 0,
+      "batteries": 0,
+      "is_core": false
+    },
+    {
+      "id": 5,
+      "x": 0.0,
+      "y": 1.75,
+      "ballast": 0,
+      "batteries": 0,
+      "is_core": true
+    }
+  ],
+  "links": [
+    {
+      "id": 6,
+      "kind": "beam",
+      "a": 1,
+      "b": 2
+    },
+    {
+      "id": 7,
+      "kind": "beam",
+      "a": 1,
+      "b": 3
+    },
+    {
+      "id": 8,
+      "kind": "beam",
+      "a": 3,
+      "b": 4
+    },
+    {
+      "id": 9,
+      "kind": "beam",
+      "a": 4,
+      "b": 2
+    },
+    {
+      "id": 10,
+      "kind": "beam",
+      "a": 3,
+      "b": 2
+    },
+    {
+      "id": 11,
+      "kind": "beam",
+      "a": 3,
+      "b": 5
+    },
+    {
+      "id": 12,
+      "kind": "beam",
+      "a": 4,
+      "b": 5
+    }
+  ],
+  "wheels": [
+    {
+      "id": 13,
+      "node": 1,
+      "kind": "motor_wheel",
+      "size": "medium"
+    },
+    {
+      "id": 14,
+      "node": 2,
+      "kind": "motor_wheel",
+      "size": "medium"
+    }
+  ],
+  "thrusters": [
+    {
+      "id": 15,
+      "link": 8,
+      "toward": 4
+    },
+    {
+      "id": 16,
+      "link": 6,
+      "toward": 2
+    }
+  ],
+  "hinges": [],
+  "balloons": [],
+  "gyros": [
+    {
+      "id": 17,
+      "link": 10
+    }
+  ]
+}

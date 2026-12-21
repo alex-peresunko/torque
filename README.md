@@ -31,6 +31,15 @@ Designs and best scores are saved under `~/.torque/`. Set `TORQUE_HOME` to use a
 
 ## How to play
 
+New here? Press `F1` for a one-minute tutorial, or load one of the starter vehicles (`Ctrl+O`):
+
+| Starter | What it shows |
+|---|---|
+| `starter_buggy` | A plain braced frame with two motor wheels |
+| `spring_truck` | Wheels on swinging arms, held by springs |
+| `mud_crawler` | Big motor wheels and a high belly |
+| `rocket_jumper` | Two rockets for the gaps (`Space`), and a gyro to land level |
+
 **Build mode**
 | Input | Action |
 |---|---|
@@ -51,6 +60,7 @@ Designs and best scores are saved under `~/.torque/`. Set `TORQUE_HOME` to use a
 | `Ctrl+C` / `Ctrl+V` | Copy this vehicle as a share code / paste a vehicle or challenge code |
 | `I` / `X` | With a challenge pasted: take their vehicle / drop the challenge |
 | `V` | Sound on / off (also in run mode) |
+| `F1` | Start / close the tutorial |
 | `Enter` / `Space` | Run (only when there are no errors in the side panel) |
 
 Rules:

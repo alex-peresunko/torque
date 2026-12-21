@@ -10,9 +10,10 @@ import pytest
 from torque.app import App
 from torque.domain.design import LinkKind, VehicleDesign, WheelKind
 from torque.domain.parts import WheelSize
+from torque.game import tutorial
 from torque.game.scenes.build_scene import BuildScene
 from torque.game.scenes.run_scene import RunScene
-from torque.game.ui.widgets import ConfirmPrompt, TextPrompt
+from torque.game.ui.widgets import ConfirmPrompt, ListPicker, TextPrompt
 from torque.physics.session import EndReason
 
 
@@ -93,8 +94,9 @@ def test_save_and_load_through_modals(app: App, tmp_path: Path) -> None:
     build.handle_event(key(pygame.K_o, pygame.KMOD_CTRL))
     frame(app)
     picker = build.modal
-    assert picker is not None
-    build.handle_event(key(pygame.K_DOWN))  # [starter] buggy -> mine
+    assert isinstance(picker, ListPicker)
+    for _ in range(picker.items.index("mine")):  # past the starters
+        build.handle_event(key(pygame.K_DOWN))
     build.handle_event(key(pygame.K_RETURN))
     assert build.editor.design.name == "mine"
 
@@ -157,6 +159,81 @@ def test_broken_scores_do_not_stop_the_game(
     assert build.status is not None and "scores.json.bad" in build.status[0]
     frame(app)
     pygame.quit()
+
+
+def _click(build: BuildScene, *points: tuple[float, float]) -> None:
+    """Press at the first point (design metres) and release at the last."""
+    first, last = (build.camera.world_to_screen(*p) for p in (points[0], points[-1]))
+    for etype, pos in (
+        (pygame.MOUSEBUTTONDOWN, first),
+        (pygame.MOUSEMOTION, last),
+        (pygame.MOUSEBUTTONUP, last),
+    ):
+        build.handle_event(pygame.event.Event(etype, pos=pos, button=1))
+
+
+def test_the_tutorial_builds_a_car_that_drives(app: App) -> None:
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    assert build.status is not None and "F1" in build.status[0]
+
+    def step() -> tutorial.Step:
+        frame(app)
+        assert build.tutorial is not None
+        return build.tutorial.step(build.editor.design)
+
+    rear, front = tutorial.WHEELS_AT
+    build.handle_event(key(pygame.K_F1))
+    assert step() is tutorial.LEGS
+    _click(build, tutorial.CORE_AT, rear)
+    assert step() is tutorial.LEGS
+    _click(build, tutorial.CORE_AT, front)
+    assert step() is tutorial.TRIANGLE
+    _click(build, rear, front)
+    assert step() is tutorial.WHEELS
+    build.handle_event(key(pygame.K_z, pygame.KMOD_CTRL))  # undo steps back
+    assert step() is tutorial.TRIANGLE
+    build.handle_event(key(pygame.K_y, pygame.KMOD_CTRL))
+    build.handle_event(key(pygame.K_5))
+    _click(build, rear)
+    _click(build, front)
+    assert step() is tutorial.RUN
+    build.handle_event(key(pygame.K_RETURN))
+    run = app.scene
+    assert isinstance(run, RunScene)
+    run.session.run_for(10.0)
+    assert run.session.distance > 30.0
+    app.open_build()
+    assert step() is tutorial.IMPROVE
+    build.handle_event(key(pygame.K_F1))
+    assert build.tutorial is None
+
+
+def test_the_tutorial_asks_before_replacing_unsaved_work(app: App) -> None:
+    build = app.scene
+    assert isinstance(build, BuildScene)
+    build.editor.rename("precious")
+    build.handle_event(key(pygame.K_F1))
+    assert build.modal is not None and build.tutorial is None
+    build.handle_event(key(pygame.K_RETURN))
+    assert build.tutorial is not None
+    build.handle_event(key(pygame.K_z, pygame.KMOD_CTRL))
+    assert build.editor.design.name == "precious"
+
+
+def test_a_long_load_list_scrolls(app: App) -> None:
+    picked: list[str | None] = []
+    picker = ListPicker("Load", [f"car {i}" for i in range(20)], picked.append)
+    picker.draw(app.canvas, app.ctx.fonts)
+    picker.handle_event(key(pygame.K_UP))  # wraps to the last item, scrolled into view
+    assert "car 19" in [item for _, item, _ in picker._in_view()]
+    picker.handle_event(pygame.event.Event(pygame.MOUSEWHEEL, y=100))
+    picker.handle_event(pygame.event.Event(pygame.MOUSEWHEEL, y=-3))
+    _, item, row = picker._in_view()[0]
+    assert item == "car 3"
+    picker.draw(app.canvas, app.ctx.fonts)
+    picker.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=row.center, button=1))
+    assert picked == ["car 3"]
 
 
 def test_escape_asks_before_quitting(app: App) -> None:

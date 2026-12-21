@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "name": "spring_truck",
+  "nodes": [
+    {
+      "id": 1,
+      "x": -1.75,
+      "y": 0.5,
+      "ballast": 0,
+      "batteries": 0,
+      "is_core": false
+    },
+    {
+      "id": 2,
+      "x": 1.75,
+      "y": 0.5,
+      "ballast": 0,
+      "batteries": 0,
+      "is_core": false
+    },
+    {
+      "id": 3,
+      "x": -0.75,
+      "y": 1.0,
+      "ballast": 0,
+      "batteries": 0,
+      "is_core": false
+    },
+    {
+      "id": 4,
+      "x": 0.75,
+      "y": 1.0,
+      "ballast": 0,
+      "batteries": 0,
+      "is_core": false
+    },
+    {
+      "id": 5,
+      "x": -1.0,
+      "y": 1.75,
+      "ballast": 0,
+      "batteries": 0,
+      "is_core": false
+    },
+    {
+      "id": 6,
+      "x": 1.0,
+      "y": 1.75,
+      "ballast": 0,
+      "batteries": 0,
+      "is_core": false
+    },
+    {
+      "id": 7,
+      "x": 0.0,
+      "y": 1.75,
+      "ballast": 0,
+      "batteries": 0,
+      "is_core": true
+    }
+  ],
+  "links": [
+    {
+      "id": 8,
+      "kind": "beam",
+      "a": 3,
+      "b": 4
+    },
+    {
+      "id": 9,
+      "kind": "beam",
+      "a": 3,
+      "b": 5
+    },
+    {
+      "id": 10,
+      "kind": "beam",
+      "a": 4,
+      "b": 6
+    },
+    {
+      "id": 11,
+      "kind": "beam",
+      "a": 5,
+      "b": 7
+    },
+    {
+      "id": 12,
+      "kind": "beam",
+      "a": 7,
+      "b": 6
+    },
+    {
+      "id": 13,
+      "kind": "beam",
+      "a": 3,
+      "b": 7
+    },
+    {
+      "id": 14,
+      "kind": "beam",
+      "a": 4,
+      "b": 7
+    },
+    {
+      "id": 15,
+      "kind": "beam",
+      "a": 1,
+      "b": 3
+    },
+    {
+      "id": 16,
+      "kind": "beam",
+      "a": 2,
+      "b": 4
+    },
+    {
+      "id": 17,
+      "kind": "spring",
+      "a": 1,
+      "b": 5
+    },
+    {
+      "id": 18,
+      "kind": "spring",
+      "a": 2,
+      "b": 6
+    }
+  ],
+  "wheels": [
+    {
+      "id": 19,
+      "node": 1,
+      "kind": "motor_wheel",
+      "size": "large"
+    },
+    {
+      "id": 20,
+      "node": 2,
+      "kind": "motor_wheel",
+      "size": "large"
+    }
+  ],
+  "thrusters": [],
+  "hinges": [],
+  "balloons": [],
+  "gyros": []
+}

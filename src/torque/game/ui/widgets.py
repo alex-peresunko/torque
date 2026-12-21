@@ -378,7 +378,8 @@ class ConfirmPrompt:
 
 
 class ListPicker:
-    """Modal list. Click or Enter picks an item, Up/Down moves, Esc cancels."""
+    """Modal list. Click or Enter picks an item, Up/Down moves, the wheel scrolls, Esc
+    cancels."""
 
     ROW = 34
     MAX_ROWS = 12
@@ -388,8 +389,23 @@ class ListPicker:
         self.items = items
         self.on_done = on_done
         self.index = 0
+        self.top = 0
+        """First item in view, when there are more than fit."""
         rows = min(self.MAX_ROWS, max(1, len(items)))
         self.rect = pygame.Rect(0, 0, 440, 112 + self.ROW * rows)
+
+    def _select(self, index: int) -> None:
+        self.index = index % len(self.items)
+        # scroll just enough to keep the selection in view
+        self.top = min(self.index, max(self.top, self.index - self.MAX_ROWS + 1))
+
+    def _scroll(self, rows: int) -> None:
+        self.top = max(0, min(len(self.items) - self.MAX_ROWS, self.top + rows))
+
+    def _in_view(self) -> list[tuple[int, str, pygame.Rect]]:
+        """Each item on screen: its index, text and row."""
+        shown = self.items[self.top : self.top + self.MAX_ROWS]
+        return [(self.top + i, item, self._row_rect(i)) for i, item in enumerate(shown)]
 
     def _row_rect(self, i: int) -> pygame.Rect:
         return pygame.Rect(
@@ -403,21 +419,30 @@ class ListPicker:
             elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and self.items:
                 self.on_done(self.items[self.index])
             elif event.key == pygame.K_DOWN and self.items:
-                self.index = (self.index + 1) % len(self.items)
+                self._select(self.index + 1)
             elif event.key == pygame.K_UP and self.items:
-                self.index = (self.index - 1) % len(self.items)
+                self._select(self.index - 1)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            for i, item in enumerate(self.items[: self.MAX_ROWS]):
-                if self._row_rect(i).collidepoint(event.pos):
+            for _i, item, row in self._in_view():
+                if row.collidepoint(event.pos):
                     self.on_done(item)
                     return
             if not self.rect.collidepoint(event.pos):
                 self.on_done(None)
+        elif event.type == pygame.MOUSEWHEEL:
+            self._scroll(-event.y)
 
     def draw(self, canvas: Canvas, fonts: theme.Fonts) -> None:
         self.rect.center = canvas.get_rect().center
         _modal_card(canvas, self.rect)
         draw_text(canvas, fonts.large, self.title, (self.rect.x + 22, self.rect.y + 18))
+        if len(self.items) > self.MAX_ROWS:
+            track = pygame.Rect(self.rect.right - 10, self.rect.y + 58, 4, self.ROW * self.MAX_ROWS)
+            canvas.rounded_rect(track, (*theme.BUTTON, 255), 2)
+            thumb = track.copy()
+            thumb.height = track.height * self.MAX_ROWS // len(self.items)
+            thumb.y += track.height * self.top // len(self.items)
+            canvas.rounded_rect(thumb, (*theme.TEXT_FAINT, 255), 2)
         if not self.items:
             draw_text(
                 canvas,
@@ -427,8 +452,7 @@ class ListPicker:
                 theme.TEXT_DIM,
             )
         mouse = pygame.mouse.get_pos()
-        for i, item in enumerate(self.items[: self.MAX_ROWS]):
-            row = self._row_rect(i)
+        for i, item, row in self._in_view():
             selected = i == self.index
             if selected:
                 canvas.rounded_rect(row, (*theme.ACCENT, 40), 7, border=(*theme.ACCENT, 180))

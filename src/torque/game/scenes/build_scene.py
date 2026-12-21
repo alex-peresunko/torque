@@ -21,6 +21,7 @@ from torque.game.render.camera import Camera
 from torque.game.render.canvas import Canvas
 from torque.game.render.draw import draw_design, draw_ground
 from torque.game.scenes.base import GameContext, Navigator, Scene
+from torque.game.tutorial import CORE_AT, STEPS, Tutorial
 from torque.game.ui import theme
 from torque.game.ui.clipboard import copy_text, paste_text
 from torque.game.ui.icons import draw_tool_icon
@@ -37,6 +38,7 @@ from torque.game.ui.widgets import (
     draw_panel,
     draw_pill,
     draw_text,
+    key_hints_width,
     keycap_width,
     wrap_text,
 )
@@ -122,6 +124,9 @@ class BuildScene(Scene):
         self.status: tuple[str, theme.Color] | None = None
         if ctx.scores.notice is not None:
             self._say(ctx.scores.notice, theme.WARN)
+        self.tutorial: Tutorial | None = None
+        if self.status is None and not ctx.designs.list_names():
+            self._say("New here? Press F1 for a one-minute tutorial.")
         self.tool_buttons: dict[Tool, Button] = {}
         self.buttons: list[Button] = []
         self.resize((display.width, display.height))
@@ -228,10 +233,32 @@ class BuildScene(Scene):
 
     # ---- actions -------------------------------------------------------------------------
 
+    def _toggle_tutorial(self) -> None:
+        """F1: start the tutorial on an empty design (after asking, if work would go), or end it."""
+        if self.tutorial is not None:
+            self.tutorial = None
+            self._say("Tutorial closed. F1 starts it again.")
+        elif self.has_unsaved_changes:
+            self.modal = ConfirmPrompt(
+                "Start the tutorial?",
+                "It starts a new design. Undo brings this one back.",
+                "start",
+                self._start_tutorial,
+            )
+        else:
+            self._start_tutorial(True)
+
+    def _start_tutorial(self, yes: bool) -> None:
+        self.modal = None
+        if yes:
+            self._new()
+            self.status = None
+            self.editor.tool = Tool.BEAM
+            self.tutorial = Tutorial()
+
     def _new(self) -> None:
         design = VehicleDesign(name="untitled")
-        area = self.ctx.config.rules.build_area
-        design.add_node(0.0, min(area.max_y, 1.5), is_core=True)
+        design.add_node(*CORE_AT, is_core=True)
         self.editor.replace_design(design)
         self._mark_saved()  # a bare core has nothing to lose
         self._say("New design. Start by connecting beams to the core.")
@@ -415,6 +442,8 @@ class BuildScene(Scene):
             self.ctx.audio.play("error")
             return
         challenge = self.challenge if self.challenge and self.challenge.seed == self.seed else None
+        if self.tutorial is not None:
+            self.tutorial.started_run(self.editor.design)
         self.nav.open_run(self.editor.design, self.seed, challenge)
 
     def _say(self, text: str, color: theme.Color = theme.TEXT) -> None:
@@ -500,6 +529,8 @@ class BuildScene(Scene):
             self.ctx.audio.play("select", 0.7)
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
             self._run()
+        elif key == pygame.K_F1:
+            self._toggle_tutorial()
         elif key == pygame.K_g:
             self._toggle_snap()
         elif key == pygame.K_LEFTBRACKET:
@@ -538,8 +569,34 @@ class BuildScene(Scene):
             draw_panel(canvas, pill, 225, radius=17)
             canvas.circle((pill.x + 18, pill.centery), 4, color)
             draw_text(canvas, font, text, (pill.x + 30, pill.centery), theme.TEXT, anchor="midleft")
+        if self.tutorial is not None:
+            self._draw_tutorial(canvas, self.tutorial)
         if self.modal is not None:
             self.modal.draw(canvas, self.ctx.fonts)
+
+    def _draw_tutorial(self, canvas: Canvas, tutorial: Tutorial) -> None:
+        """The step's card above the build area, circles where to work, and a frame on its tool."""
+        fonts = self.ctx.fonts
+        step = tutorial.step(self.editor.design)
+        for target in step.targets:
+            center = self.camera.world_to_screen(*target)
+            ring = pygame.Rect(0, 0, 32, 32)
+            ring.center = round(center[0]), round(center[1])
+            canvas.rect_outline(ring, theme.OK, 3, 16)
+        if step.tool is not None and step.tool is not self.editor.tool:
+            canvas.rect_outline(self.tool_buttons[step.tool].rect.inflate(4, 4), theme.OK, 2, 9)
+        width = min(500, self.viewport.width - 24)
+        lines = wrap_text(fonts.normal, step.text, width - 32)
+        card = pygame.Rect(0, 10, width, 40 + 20 * len(lines))
+        card.centerx = self.viewport.centerx
+        draw_panel(canvas, card, 245)
+        title = f"{STEPS.index(step) + 1}/{len(STEPS)}  {step.title}"
+        draw_text(canvas, fonts.bold, title, (card.x + 16, card.y + 9), theme.OK)
+        close = [("F1", "close")]
+        x = card.right - key_hints_width(fonts, close)
+        draw_key_hints(canvas, fonts, close, (x, card.y + 8), theme.TEXT_DIM)
+        for i, line in enumerate(lines):
+            draw_text(canvas, fonts.normal, line, (card.x + 16, card.y + 32 + 20 * i))
 
     def _draw_workspace(self, canvas: Canvas) -> None:
         cam = self.camera
@@ -786,7 +843,7 @@ class BuildScene(Scene):
             y += 18
         y = card.bottom - 3 * 26 - 6
         for hints in (
-            [("RMB", "delete"), ("Wheel", "zoom")],
+            [("RMB", "delete"), ("Wheel", "zoom"), ("F1", "help")],
             [("Ctrl|Z", "undo"), ("Ctrl|Y", "redo")],
             [("Enter", "run"), ("V", "sound"), ("Esc", "quit")],
         ):
