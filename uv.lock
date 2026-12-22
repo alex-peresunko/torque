@@ -922,7 +922,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.5" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pygame-ce", specifier = ">=2.5.8" },
-    { name = "pymunk", specifier = ">=7.4.0" },
+    { name = "pymunk", specifier = ">=7.4.0,<7.5" },
 ]
 
 [package.metadata.requires-dev]

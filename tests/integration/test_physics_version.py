@@ -14,8 +14,8 @@ from torque.domain.persistence import load_builtin_designs
 from torque.domain.sharing import PHYSICS_VERSION
 from torque.physics.replay import replay
 
-PINNED_VERSION = 2
-NUMBERS = "63cc7207c3bbe003"
+PINNED_VERSION = 3
+NUMBERS = "22acfb63df1898c4"
 """Digest of every tunable number a run depends on."""
 RUNS = {1: 71.79, 7: 72.27, 42: 71.70}
 """Seed: metres the starter buggy covers in its first 12 s."""

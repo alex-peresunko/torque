@@ -17,6 +17,7 @@ import pymunk
 from torque.domain.design import LinkKind, WheelKind
 from torque.domain.parts import MotorWheelSpec, TyreSpec, WaterSpec, WingSpec
 from torque.physics.debris import Debris
+from torque.physics.joint_force import pivot_impulse
 from torque.physics.terrain.pools import Pool, pool_at
 from torque.physics.wind import DRAG_K, STILL_AIR, AirFlow
 
@@ -57,6 +58,12 @@ class LinkPart:
     broken: bool = False
     yield_force: float = float("inf")
     """Force at which the link gives way instead of breaking (pistons); scales ``stress``."""
+    buckle_force: float = float("inf")
+    """Long beams: push along the beam at which it folds, below its break force."""
+    push: float = 0.0
+    """Long beams: smoothed force squeezing it end to end, in newtons (negative: pull)."""
+    buckled: bool = False
+    """It broke by folding under a push."""
     aero_k: float = 0.0
     """Wing coefficient times span (N·s²/m²); 0 for links that ignore the air."""
     top_speed: float = float("inf")
@@ -859,7 +866,11 @@ class Vehicle:
             force += max((j.impulse / dt for j in link.joints), default=0.0)
             link.load += (force - link.load) * k
             link.stress = link.load / min(link.break_force, link.yield_force)
-            if link.load > link.break_force:
+            if link.buckle_force < link.break_force:
+                link.push += (squeeze(link) / dt - link.push) * k
+                link.stress = max(link.stress, link.push / link.buckle_force)
+                link.buckled = link.push > link.buckle_force
+            if link.load > link.break_force or link.buckled:
                 newly_broken.append(link)
         for link in newly_broken:
             self._break(link)
@@ -987,6 +998,19 @@ def mount_node(
     mount = pymunk.GearJoint(link, node, node.angle - link.angle, 1.0)
     space.add(mount)
     return mount
+
+
+def squeeze(link: LinkPart) -> float:
+    """Impulse (N·s) that pushed a rigid link's ends together in the last step; negative when
+    it pulled them apart."""
+    body = link.body
+    near, far = link.joints
+    if body is None or not isinstance(near, pymunk.PivotJoint):
+        return 0.0
+    assert isinstance(far, pymunk.PivotJoint)
+    along = pymunk.Vec2d(math.cos(body.angle), math.sin(body.angle))
+    # each joint's first body is the link: a squeezed one pushes both of its nodes outward
+    return (pivot_impulse(far) - pivot_impulse(near)).dot(along) / 2.0
 
 
 def _forward_spin(wheel: WheelPart) -> float:

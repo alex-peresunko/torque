@@ -95,7 +95,10 @@ A run ends when:
 - the vehicle loses all drive because overloaded joints snapped or wheels came off.
 
 Joints break when overloaded: hit a wall hard or land badly off a jump and beams snap and
-wheels come off. Triangulated frames and spring suspension spread the load. What breaks off stays
+wheels come off. Triangulated frames and spring suspension spread the load.
+Beams longer than 2 m also fold when squeezed end to end: a 3 m one takes less than half the push
+of a short one, a 4 m one a quarter. They bow before they go, and the build panel shows the limit
+of your longest; brace long spans in the middle. What breaks off stays
 solid: you can run over your own lost wheel.
 
 Motors pull hardest at low speed and fade toward their top speed. Rolling downhill faster than

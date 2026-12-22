@@ -95,6 +95,18 @@ def battery_row(design: VehicleDesign, catalog: Catalog, rules: GameRules) -> li
     return [("Battery", f"{capacity / 1000:.0f} kJ, under {capacity / per_m:.0f} m")]
 
 
+def beam_row(design: VehicleDesign, catalog: Catalog) -> list[tuple[str, str]]:
+    """How much push the longest beam takes before it folds: shown only with beams long
+    enough to buckle."""
+    longest = max(
+        (design.link_length(lk) for lk in design.links if lk.kind is LinkKind.BEAM), default=0.0
+    )
+    if longest <= catalog.joints.buckle_from_m:
+        return []
+    limit = catalog.joints.buckling(longest)
+    return [("Longest beam", f"{longest:.1f} m, folds at {limit / 1000:.1f} kN")]
+
+
 def wing_row(design: VehicleDesign, catalog: Catalog) -> list[tuple[str, str]]:
     """How fast the vehicle can fly before its weakest (longest) wing flutters: shown only
     with wings."""
@@ -785,6 +797,7 @@ class BuildScene(Scene):
             *weight_row(design, catalog, self.ctx.config.physics.gravity),
             *battery_row(design, catalog, self.ctx.config.rules),
             *wing_row(design, catalog),
+            *beam_row(design, catalog),
             (
                 "Parts",
                 f"{len(design.nodes)} nodes  {len(design.links)} links  "

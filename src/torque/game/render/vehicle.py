@@ -36,7 +36,7 @@ from torque.game.render.parts import (
 )
 from torque.game.ui import theme
 from torque.physics.factory import VehicleFactory
-from torque.physics.vehicle import Vehicle, WheelPart
+from torque.physics.vehicle import LinkPart, Vehicle, WheelPart
 
 Point = tuple[float, float]
 HeightFn = Callable[[float], float]
@@ -168,6 +168,12 @@ def _link_width(kind: LinkKind, camera: Camera, catalog: Catalog) -> float:
 
 
 _FLUTTER_M = 0.07
+_BOW_FROM = 0.3
+"""A squeezed long beam visibly bows from this share of the push that folds it."""
+_BOW = 0.05
+"""How far its middle bends aside just before it folds, as a share of its length."""
+_FOLD = 0.14
+"""How far the kink of a folded beam stands out, as a share of its length."""
 """How far a fluttering wing's trailing end swings at its worst, in metres."""
 _FLUTTER_HZ = 17.0
 
@@ -194,14 +200,15 @@ def _paint_link(
     rest_px: float,
     stress: float = 0.0,
     broken: bool = False,
+    bow: float = 0.0,
 ) -> None:
     a, b = ends
     if broken:
-        paint_beam(canvas, a, b, width, broken=True)
+        paint_beam(canvas, a, b, width, broken=True, bow=bow)
         return
     match kind:
         case LinkKind.BEAM:
-            paint_beam(canvas, a, b, width, theme.stress_color(stress))
+            paint_beam(canvas, a, b, width, theme.stress_color(stress), bow=bow)
         case LinkKind.SKID:
             paint_skid(canvas, a, b, width, theme.stress_color(stress, theme.SKID))
         case LinkKind.WING:
@@ -214,6 +221,16 @@ def _paint_link(
             paint_bungee(canvas, a, b, rest_px, zoom)
         case LinkKind.PISTON:
             paint_piston(canvas, a, b, rest_px * _PISTON_CYLINDER, zoom)
+
+
+def _bow_m(link: LinkPart) -> float:
+    """How far a long beam's middle bends aside (m): more and more as a push nears folding it."""
+    if link.buckled:
+        return _FOLD * link.rest_length
+    share = link.push / link.buckle_force
+    if link.broken or share <= _BOW_FROM:
+        return 0.0
+    return _BOW * link.rest_length * min(1.0, (share - _BOW_FROM) / (1.0 - _BOW_FROM)) ** 2
 
 
 # ---- runtime vehicle -----------------------------------------------------------------------
@@ -273,6 +290,7 @@ def draw_vehicle(
                 rest_px=camera.scale(link.rest_length),
                 stress=link.stress,
                 broken=link.broken,
+                bow=camera.scale(_bow_m(link)),
             )
 
     flicker = hash01(pygame.time.get_ticks() // 40, 7)

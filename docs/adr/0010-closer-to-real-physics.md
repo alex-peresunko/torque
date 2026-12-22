@@ -29,4 +29,4 @@ starters' median distances moved by less than 3%, and a step costs about the sam
 
 **Left as they are, on purpose:** a gyro pushes against the world, distance itself costs
 charge, a rocket dies with its beam, and long beams are as strong under compression as short
-ones (no buckling).
+ones (no buckling; changed by ADR 0011).

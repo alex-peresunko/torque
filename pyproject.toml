@@ -13,7 +13,7 @@ dependencies = [
     "numpy>=2.5",
     "pydantic>=2.14.4",
     "pygame-ce>=2.5.8",
-    "pymunk>=7.4.0",
+    "pymunk>=7.4.0,<7.5",  # physics/joint_force.py reads its internals
 ]
 
 [project.scripts]

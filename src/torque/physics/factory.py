@@ -204,7 +204,7 @@ class VehicleFactory:
         match link.kind:
             case LinkKind.BEAM:
                 spec = cat.beam
-                return self._make_rigid(
+                beam = self._make_rigid(
                     space,
                     link,
                     (a, b),
@@ -213,6 +213,9 @@ class VehicleFactory:
                     break_force=cat.joints.beam,
                     extra_mass=extra_mass,
                 )
+                if beam.rest_length > cat.joints.buckle_from_m:
+                    beam.buckle_force = cat.joints.buckling(beam.rest_length)
+                return beam
             case LinkKind.WING:
                 wing = cat.wing
                 part = self._make_rigid(

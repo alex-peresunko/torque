@@ -429,6 +429,9 @@ class JointStrength:
     scale: float = 1.0
     beam_n: float = 5_000.0
     """Pin joints at either end of a rigid beam."""
+    buckle_from_m: float = 2.0
+    """Beams longer than this buckle under less push than they take in pull (Euler): the
+    limit falls with the square of the length."""
     spring_n: float = 4_500.0
     """Total load through a spring (spring force plus its travel limiter)."""
     axle_n: float = 15_000.0
@@ -446,6 +449,10 @@ class JointStrength:
     @property
     def beam(self) -> float:
         return self.beam_n * self.scale
+
+    def buckling(self, length: float) -> float:
+        """Push (N) at which a beam of this length folds; short ones just break instead."""
+        return self.beam * min(1.0, (self.buckle_from_m / length) ** 2)
 
     @property
     def spring(self) -> float:

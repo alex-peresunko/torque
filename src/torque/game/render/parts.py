@@ -25,6 +25,19 @@ def part_zoom(radius_px: float, reference: float) -> float:
     return max(0.5, min(2.5, radius_px / reference))
 
 
+def _bowed(a: Point, b: Point, bow: float, pieces: int) -> list[Point]:
+    """Points along a half sine wave from ``a`` to ``b``, ``bow`` pixels off in the middle."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy) or 1.0
+    nx, ny = dy / length, -dx / length
+    out: list[Point] = []
+    for i in range(pieces + 1):
+        t = i / pieces
+        off = bow * math.sin(math.pi * t)
+        out.append((a[0] + dx * t + nx * off, a[1] + dy * t + ny * off))
+    return out
+
+
 def paint_beam(
     canvas: Canvas,
     a: Point,
@@ -33,37 +46,53 @@ def paint_beam(
     fill: theme.Color = theme.BEAM,
     *,
     broken: bool = False,
+    bow: float = 0.0,
 ) -> None:
+    """A girder; ``bow`` bends its middle sideways by that many pixels (a squeezed long beam),
+    and a broken one with a bow is folded there."""
     if broken:
-        canvas.line(a, b, max(2.0, width * 0.6), theme.BEAM_BROKEN)
+        thin = max(2.0, width * 0.6)
+        fold = _bowed(a, b, bow, 2) if bow else [a, b]
+        for p, q in itertools.pairwise(fold):
+            canvas.line(p, q, thin, theme.BEAM_BROKEN)
         return
-    canvas.line(a, b, width, theme.BEAM_EDGE)
+    points = _bowed(a, b, bow, 10) if abs(bow) >= 1.0 else [a, b]
+    pieces = list(itertools.pairwise(points))
+    for p, q in pieces:
+        canvas.line(p, q, width, theme.BEAM_EDGE)
     inner = width - max(2.0, width * 0.3)
-    canvas.line(a, b, inner, fill)
+    for p, q in pieces:
+        canvas.line(p, q, inner, fill)
     if inner >= 4:
-        dx, dy = b[0] - a[0], b[1] - a[1]
-        length = math.hypot(dx, dy) or 1.0
-        # shine on the upper side of the girder
-        nx, ny = -dy / length, dx / length
-        if ny > 0:
-            nx, ny = -nx, -ny
-        off = inner * 0.3
-        canvas.line(
-            (a[0] - nx * off, a[1] - ny * off),
-            (b[0] - nx * off, b[1] - ny * off),
-            max(1.0, inner * 0.3),
-            theme.shade(fill, 0.84),
-            round_caps=False,
-        )
-        off = inner * 0.2
-        canvas.line(
-            (a[0] + nx * off, a[1] + ny * off),
-            (b[0] + nx * off, b[1] + ny * off),
-            max(1.0, inner * 0.2),
-            theme.lerp_color(fill, theme.BEAM_SHINE, 0.75),
-            round_caps=False,
-        )
-    canvas.shade_tube(a, b, width, gloss=0.8, strength=0.75)
+        for p, q in pieces:
+            _shine(canvas, p, q, inner, fill)
+    if len(pieces) == 1:  # on a bent beam the overlapping ends would show as rings
+        canvas.shade_tube(a, b, width, gloss=0.8, strength=0.75)
+
+
+def _shine(canvas: Canvas, a: Point, b: Point, inner: float, fill: theme.Color) -> None:
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy) or 1.0
+    # shine on the upper side of the girder
+    nx, ny = -dy / length, dx / length
+    if ny > 0:
+        nx, ny = -nx, -ny
+    off = inner * 0.3
+    canvas.line(
+        (a[0] - nx * off, a[1] - ny * off),
+        (b[0] - nx * off, b[1] - ny * off),
+        max(1.0, inner * 0.3),
+        theme.shade(fill, 0.84),
+        round_caps=False,
+    )
+    off = inner * 0.2
+    canvas.line(
+        (a[0] + nx * off, a[1] + ny * off),
+        (b[0] + nx * off, b[1] + ny * off),
+        max(1.0, inner * 0.2),
+        theme.lerp_color(fill, theme.BEAM_SHINE, 0.75),
+        round_caps=False,
+    )
 
 
 def paint_spring(canvas: Canvas, a: Point, b: Point, scale: float = 1.0) -> None:

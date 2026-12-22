@@ -7,7 +7,7 @@ for tuning.
 |---|---|---|---|---|---|
 | Node | 10 | 0.5 kg | r 0.10 m | — | Connection point; can carry ballast |
 | Core | 0 | 5 kg | r 0.25 m | — | Exactly one per design. If it touches the ground, the run ends |
-| Beam | 5 / m | 2 kg/m | 0.3–4.0 m | 5 kN per pin | Rigid; pinned at both ends |
+| Beam | 5 / m | 2 kg/m | 0.3–4.0 m | 5 kN per pin; over 2 m it folds under a push of 5 kN × (2 m / length)² | Rigid; pinned at both ends |
 | Spring | 20 | 1 kg | 0.4–3.0 m | 4.5 kN total load | k = 4000 N/m, c = 180 N·s/m, travel ±35% of rest length |
 | Rope | 2 / m | 0.3 kg/m | 0.3–5.0 m | 4 kN tension | Holds its ends at most its build length apart; goes slack when pushed |
 | Bungee | 4 / m | 0.4 kg/m | 0.3–4.0 m | 4.5 kN total pull | Slack when pushed; when stretched pulls k·Δl with k = 2500 N / length (softer when longer), up to double its length; damped only while taut |
