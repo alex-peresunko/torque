@@ -31,6 +31,7 @@ from torque.physics.vehicle import (
     ThrusterPart,
     Vehicle,
     WheelPart,
+    mount_node,
 )
 from torque.physics.world import VEHICLE_GROUP, CollisionType
 
@@ -81,6 +82,17 @@ class VehicleFactory:
             a, b = nodes[lk.a].body, nodes[lk.b].body
             links[lk.id] = self._make_link(space, lk, a, b, link_extra.get(lk.id, 0.0))
 
+        for n in design.nodes:
+            rigid = next(
+                (
+                    p.body
+                    for p in links.values()
+                    if p.body is not None and n.id in (p.node_a, p.node_b)
+                ),
+                None,
+            )
+            nodes[n.id].mount = mount_node(space, nodes[n.id].body, rigid)
+
         wheels: dict[int, WheelPart] = {}
         for w in design.wheels:
             ref = next(
@@ -124,6 +136,7 @@ class VehicleFactory:
             tyre=self.catalog.tyre,
             water=self.catalog.water,
             wing=self.catalog.wing,
+            motor=self.catalog.motor_wheel,
             thrusters=thrusters,
             hinges=hinges,
             balloons=balloons,
@@ -448,6 +461,7 @@ class VehicleFactory:
             axle,
             break_force=cat.joints.axle,
             tyre=tyre,
+            friction=friction,
         )
         if motorised and reaction_body is not None:
             motor = pymunk.SimpleMotor(reaction_body, body, 0.0)

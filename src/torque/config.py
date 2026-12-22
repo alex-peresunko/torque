@@ -49,7 +49,7 @@ class PhysicsConfig:
     max_substeps: int = 8
     spawn_clearance_m: float = 0.15
     rolling_resistance: float = 0.04
-    """Rolling-resistance coefficient (Crr) applied as a braking torque on every wheel."""
+    """Rolling-resistance coefficient (Crr): brakes every wheel by this share of its ground load."""
 
 
 @dataclass(frozen=True, slots=True)

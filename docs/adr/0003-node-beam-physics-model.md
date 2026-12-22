@@ -1,6 +1,6 @@
 # ADR 0003 — Node/beam physics model
 
-**Status:** accepted (validated by `spikes/truss_car.py`)
+**Status:** accepted (validated by `spikes/truss_car.py`); nodes and debris refined by ADR 0010
 
 **Decision.**
 | Design element | pymunk representation |

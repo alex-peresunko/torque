@@ -15,9 +15,10 @@ from dataclasses import dataclass, field
 import pymunk
 
 from torque.domain.design import LinkKind, WheelKind
-from torque.domain.parts import TyreSpec, WaterSpec, WingSpec
+from torque.domain.parts import MotorWheelSpec, TyreSpec, WaterSpec, WingSpec
+from torque.physics.debris import Debris
 from torque.physics.terrain.pools import Pool, pool_at
-from torque.physics.wind import DRAG_K, PUSH_K, STILL_AIR, AirFlow
+from torque.physics.wind import DRAG_K, STILL_AIR, AirFlow
 
 Point = tuple[float, float]
 
@@ -30,6 +31,9 @@ class NodePart:
     is_core: bool
     ballast: int
     batteries: int = 0
+    mount: pymunk.GearJoint | None = None
+    """Bolts the node to one of its rigid links, so it turns with the frame and scrapes along
+    the ground instead of rolling like a little wheel. None: it hangs free (ropes, springs)."""
 
 
 @dataclass(slots=True, eq=False)
@@ -193,6 +197,14 @@ class WheelPart:
     spin_draw: float = 0.0
     """Share of full power (max torque times spin) the motor draws while it turns under
     throttle, whether the tyre grips or not."""
+    push: float = 0.0
+    """Which way the motor turned the wheel this step: +1 forward, -1 backward."""
+    friction: float = 1.0
+    """Grip of the tyre while it rolls; a slipping tyre has less."""
+    ground_load: float = 0.0
+    """How hard the wheel pressed on whatever it touched in the last step (N); 0 in the air."""
+    slip: float = 0.0
+    """Speed of the tyre's tread over what it touched in the last step (m/s)."""
     break_force: float = float("inf")
     tyre: pymunk.DampedSpring | None = None
     """Zero-length damped spring from the node to the wheel centre."""
@@ -238,6 +250,7 @@ class Vehicle:
         tyre: TyreSpec | None = None,
         water: WaterSpec | None = None,
         wing: WingSpec | None = None,
+        motor: MotorWheelSpec | None = None,
         thrusters: dict[int, ThrusterPart] | None = None,
         hinges: dict[int, HingePart] | None = None,
         balloons: dict[int, BalloonPart] | None = None,
@@ -255,13 +268,16 @@ class Vehicle:
         self.gyros = gyros or {}
         self.air: AirFlow = STILL_AIR
         """The wind around the vehicle this step (set by the session before each step)."""
-        self._wind_parts: list[tuple[pymunk.Body, float]] = []
-        self._wind_parts_for = -1
-        """Broken-link count the wind-part list was made for."""
+        self._air_pieces: list[list[tuple[pymunk.Body, float]]] = []
+        self._air_pieces_for = -1
+        """Broken-joint count the air pieces were worked out for."""
         self.pools: list[Pool] = []
         """The water around the vehicle this step (set by the session before each step)."""
         self.water = water or WaterSpec()
         self.wing = wing or WingSpec()
+        self.motor = motor or MotorWheelSpec()
+        self.tyre = tyre or TyreSpec()
+        self._rolling_resistance = rolling_resistance
         self._floats: list[FloatPart] | None = None
         self._gravity = abs(gravity)
         self.actuators_on = False
@@ -277,11 +293,9 @@ class Vehicle:
             raise ValueError("a vehicle needs exactly one core")
         self.core = cores[0]
         total_mass = sum(b.mass for b in self._bodies())
-        self._rolling_torque_per_radius = (
-            rolling_resistance * total_mass * abs(gravity) / len(wheels) if wheels else 0.0
-        )
         if tyre is not None and wheels:
             self._fit_tyres(tyre, total_mass / len(wheels), abs(gravity))
+        self._debris = Debris()
 
     def _fit_tyres(self, tyre: TyreSpec, share: float, gravity: float) -> None:
         """Size every tyre for an even share of the vehicle: same sag and damping on all."""
@@ -445,17 +459,28 @@ class Vehicle:
         return self.actuators_on
 
     def _apply_motor_commands(self) -> None:
+        """Set every motor's target speed and the torque it has at the speed it turns now."""
         powered = self.has_energy and self.throttle != 0.0
+        way = math.copysign(1.0, self.throttle)
         for w in self.wheels.values():
             if w.motor is None:
                 continue
             w.motor.rate = self.throttle * w.max_rate
-            w.motor.max_force = w.max_torque if powered else 0.0
+            if not powered:
+                w.motor.max_force = 0.0
+                w.push = 0.0
+                continue
+            spin = way * _forward_spin(w) / w.max_rate
+            target = abs(self.throttle)
+            w.push = way if spin <= target else -way
+            w.motor.max_force = w.max_torque * motor_share(spin, target, self.motor)
 
     # ---- per-step update -----------------------------------------------------------------
 
     def before_step(self, dt: float) -> None:
-        """Apply per-step forces: rolling resistance, thrust, wing lift and actuator drives."""
+        """Apply per-step forces: tyre grip, rolling resistance, thrust, air, water, drives."""
+        self._apply_motor_commands()
+        self._feel_ground(dt)
         self._apply_rolling_resistance(dt)
         self._slacken_cords()
         self._apply_thrust()
@@ -516,12 +541,13 @@ class Vehicle:
                 link.cord.update()
 
     def _apply_balloons(self, dt: float) -> None:
-        """Lift straight up, plus quadratic drag clamped so it can't reverse the node."""
+        """Lift straight up, fading in thin air like a wing's (so a balloon floats up only
+        until it just carries its load), plus drag clamped so it can't reverse the node."""
         for b in self.balloons.values():
             body = self.nodes[b.node_id].body
             v = body.velocity - self.air.at(body.position.y)
             speed = v.length
-            fx, fy = 0.0, b.lift
+            fx, fy = 0.0, b.lift * self.air.lift_at(body.position.y)
             if speed > 0.0:
                 drag = min(b.drag_k * speed * speed, body.mass * speed / dt * 0.5)
                 fx -= v.x / speed * drag
@@ -529,48 +555,56 @@ class Vehicle:
             body.apply_force_at_world_point((fx, fy), body.position)
 
     def _apply_drag(self, dt: float) -> None:
-        """The air on every bare part: the wind's push ``PUSH_K * size * |w| * w`` at its
-        centre, and drag against the motion.
+        """The air on the bare parts: ``DRAG_K * S * |U| * U`` on every piece that still holds
+        together, with ``U`` the air's velocity past its centre of mass and ``S`` the size of
+        all its bare parts. Wind and motion are one and the same to it, so nothing drifts
+        faster than the wind that carries it.
 
-        The drag is ``-DRAG_K * S * |V| * V`` for the whole vehicle, with ``V`` the velocity
-        of its centre of mass and ``S`` the size of all its bare parts. It is shared out by
-        mass, so it slows the vehicle without damping its spin or straining its joints, and
-        is clamped so it can't reverse the motion.
-
-        Wings and balloons feel the air through their own forces instead."""
+        The force is shared out by mass, so it slows a piece without damping its spin or
+        straining its joints, and is clamped so it can't overshoot. Wings and balloons feel
+        the air through their own forces instead."""
+        if self._air_pieces_for != self.broken_count:
+            self._air_pieces = self._find_air_pieces()
+            self._air_pieces_for = self.broken_count
         air = self.air
-        if self._wind_parts_for != len(self.broken_links):
-            self._wind_parts = self._find_wind_parts()
-            self._wind_parts_for = len(self.broken_links)
-        parts = self._wind_parts
-        if air.wx != 0.0 or air.wy != 0.0:
+        for parts in self._air_pieces:
+            if not parts:
+                continue
+            mass = total = ux = uy = wx = wy = 0.0
             for body, size in parts:
-                wx, wy = air.at(body.position.y)
-                k = PUSH_K * size * math.hypot(wx, wy)
-                body.force += (k * wx, k * wy)
-        parts = [(body, size) for body, size in parts if body.body_type == pymunk.Body.DYNAMIC]
-        mass = sum(body.mass for body, _ in parts)
-        if mass <= 0.0:
-            return
-        vx = sum(body.velocity.x * body.mass for body, _ in parts) / mass
-        vy = sum(body.velocity.y * body.mass for body, _ in parts) / mass
-        speed = math.hypot(vx, vy)
-        if speed < 1e-6:
-            return
-        k = min(DRAG_K * sum(size for _, size in parts) * speed, mass / dt * 0.5) / mass
-        for body, _ in parts:
-            body.force -= (k * body.mass * vx, k * body.mass * vy)
+                m, v = body.mass, body.velocity
+                w = air.at(body.position.y)
+                mass += m
+                total += size
+                ux -= m * v.x
+                uy -= m * v.y
+                wx += size * w[0]
+                wy += size * w[1]
+            ux = ux / mass + wx / total
+            uy = uy / mass + wy / total
+            k = min(DRAG_K * total * math.hypot(ux, uy), mass / dt * 0.5) / mass
+            for body, _ in parts:
+                body.force += (k * body.mass * ux, k * body.mass * uy)
 
-    def _find_wind_parts(self) -> list[tuple[pymunk.Body, float]]:
-        """Bodies the air acts on directly, with their size across the flow (m)."""
-        parts = [(n.body, 2.0 * n.shape.radius) for n in self.nodes.values()]
-        parts += [(w.body, 2.0 * w.shape.radius) for w in self.wheels.values()]
-        parts += [
-            (lk.body, lk.rest_length * 0.15)
+    def _find_air_pieces(self) -> list[list[tuple[pymunk.Body, float]]]:
+        """Every loose or whole piece's bare bodies, with their size across the flow (m)."""
+        sizes: dict[pymunk.Shape, float] = {
+            n.shape: 2.0 * n.shape.radius for n in self.nodes.values()
+        }
+        sizes |= {w.shape: 2.0 * w.shape.radius for w in self.wheels.values()}
+        sizes |= {
+            lk.shape: lk.rest_length * 0.15
             for lk in self.links.values()
-            if lk.body is not None and not lk.broken and lk.aero_k <= 0.0
+            if lk.shape is not None and (lk.broken or lk.aero_k <= 0.0)
+        }
+        return [
+            [
+                (s.body, sizes[s])
+                for s in piece
+                if s in sizes and s.body is not None and s.body.body_type == pymunk.Body.DYNAMIC
+            ]
+            for piece in self.pieces()
         ]
-        return parts
 
     def _apply_water(self, dt: float) -> None:
         """Buoyancy and drag on every part in water or mud, attached or not.
@@ -702,16 +736,40 @@ class Vehicle:
             # pymunk's SimpleMotor drives b.w - a.w toward -rate
             h.motor.rate = -spin
 
+    def _feel_ground(self, dt: float) -> None:
+        """Measure how hard every wheel pressed on the ground in the last step and how fast its
+        tread slid over it, and set its grip: a spinning or sliding tyre holds less."""
+        for w in self.wheels.values():
+            load, sliding = 0.0, 0.0
+            body, radius = w.body, w.shape.radius
+
+            def feel(arbiter: pymunk.Arbiter, body: pymunk.Body = body, r: float = radius) -> None:
+                nonlocal load, sliding
+                n = arbiter.normal  # from the wheel into what it touches
+                press = abs(arbiter.total_impulse.dot(n)) / dt
+                a, b = arbiter.bodies
+                other = b if a is body else a
+                point = body.position + n * r
+                v = body.velocity_at_world_point(point) - other.velocity_at_world_point(point)
+                load += press
+                sliding += press * abs(v.cross(n))
+
+            body.each_arbiter(feel)
+            w.ground_load = load
+            w.slip = sliding / load if load > 0.0 else 0.0
+            w.shape.friction = w.friction * grip_share(w.slip, self.tyre)
+
     def _apply_rolling_resistance(self, dt: float) -> None:
-        """A Coulomb braking torque on every wheel that never reverses it."""
-        if self._rolling_torque_per_radius <= 0.0:
+        """A braking torque on every wheel, in step with how hard it presses on the ground.
+        It never reverses the wheel, and a wheel in the air feels none."""
+        if self._rolling_resistance <= 0.0:
             return
         for w in self.wheels.values():
             body = w.body
             omega = body.angular_velocity
-            if omega == 0.0:
+            if omega == 0.0 or w.ground_load == 0.0:
                 continue
-            torque = self._rolling_torque_per_radius * w.shape.radius
+            torque = self._rolling_resistance * w.ground_load * w.shape.radius
             stop_torque = body.moment * abs(omega) / dt
             body.torque -= math.copysign(min(torque, stop_torque), omega)
 
@@ -720,6 +778,7 @@ class Vehicle:
         self._burn_rockets(dt)
         self._check_breaks(dt)
         self._check_flutter(dt)
+        self._debris.update(self)
 
     def _burn_rockets(self, dt: float) -> None:
         """A lit rocket burns its fuel, even with its link broken, until it is spent."""
@@ -758,9 +817,10 @@ class Vehicle:
             m = w.motor
             if m is None:
                 continue
-            torque = m.impulse / dt
-            omega = w.body.angular_velocity - m.a.angular_velocity
-            used += abs(torque * omega) * dt
+            omega = _forward_spin(w)
+            work = m.impulse * w.push * omega
+            # a motor that is turned by its wheel brakes it and charges the battery
+            used += work if work > 0.0 else work * self.motor.regen
             # a spinning motor draws current even when the tyre slips or is in the air
             used += w.spin_draw * w.max_torque * abs(self.throttle * omega) * dt
         for h in self.hinges.values():
@@ -780,7 +840,7 @@ class Vehicle:
                 torque = g.motor.impulse / dt
                 g.effort = min(1.0, abs(torque) / g.max_torque) if g.max_torque else 0.0
                 used += abs(g.motor.impulse * g.motor.b.angular_velocity)
-        self.energy_j = max(0.0, self.energy_j - used)
+        self.energy_j = min(self.battery_capacity_j, max(0.0, self.energy_j - used))
         if not self.has_energy:
             self._apply_motor_commands()
 
@@ -845,7 +905,11 @@ class Vehicle:
                 self._space.remove(g.motor)
 
     def _rehome_motors(self) -> None:
-        """Re-attach motors whose reaction beam broke to another intact beam, or remove them."""
+        """Re-attach motors and nodes whose beam broke to another intact beam, or free them."""
+        for n in self.nodes.values():
+            if n.mount is not None and not self._beam_attached(n.mount.a, n.node_id):
+                self._space.remove(n.mount)
+                n.mount = mount_node(self._space, n.body, self._find_reaction_body(n.node_id))
         for w in self.wheels.values():
             m = w.motor
             if m is None or self._beam_attached(m.a, w.node_id):
@@ -877,6 +941,27 @@ class Vehicle:
                 return lk.body
         return None
 
+    def pieces(self) -> list[list[pymunk.Shape]]:
+        """The shapes of every part still held together, the core's piece first."""
+        out: list[list[pymunk.Shape]] = []
+        placed: set[int] = set()
+        for start in (self.core.node_id, *self.nodes):
+            if start in placed:
+                continue
+            nodes = self._nodes_reachable_from(start)
+            placed |= nodes
+            piece: list[pymunk.Shape] = [self.nodes[n].shape for n in sorted(nodes)]
+            for lk in self.links.values():
+                if lk.shape is not None and not lk.broken and lk.node_a in nodes:
+                    piece.append(lk.shape)
+            piece += [
+                w.shape for w in self.wheels.values() if not w.detached and w.node_id in nodes
+            ]
+            out.append(piece)
+        out += [[lk.shape] for lk in self.links.values() if lk.shape is not None and lk.broken]
+        out += [[w.shape] for w in self.wheels.values() if w.detached]
+        return out
+
     def _nodes_reachable_from(self, start: int) -> set[int]:
         adjacency: dict[int, list[int]] = {n: [] for n in self.nodes}
         for lk in self.links.values():
@@ -893,6 +978,42 @@ class Vehicle:
         return seen
 
 
+def mount_node(
+    space: pymunk.Space, node: pymunk.Body, link: pymunk.Body | None
+) -> pymunk.GearJoint | None:
+    """Make ``node`` turn with ``link``; without one it stays free to spin."""
+    if link is None:
+        return None
+    mount = pymunk.GearJoint(link, node, node.angle - link.angle, 1.0)
+    space.add(mount)
+    return mount
+
+
+def _forward_spin(wheel: WheelPart) -> float:
+    """How fast a motor turns its wheel against the frame, positive toward +x (rad/s)."""
+    assert wheel.motor is not None
+    return wheel.motor.a.angular_velocity - wheel.body.angular_velocity
+
+
+def motor_share(spin: float, target: float, spec: MotorWheelSpec) -> float:
+    """Share of its full torque a motor has at ``spin`` when told to turn at ``target``
+    (both as shares of its top spin rate, ``spin`` positive in the direction it is told).
+
+    Full torque up to ``spec.knee``, then fading to none at the top rate. Past the target it
+    brakes, harder the further past, up to ``spec.brake``."""
+    if spin > target:
+        return spec.brake * min(1.0, (spin - target) / BRAKE_SPAN)
+    return min(1.0, max(0.0, (1.0 - spin) / (1.0 - spec.knee)))
+
+
+def grip_share(slip: float, spec: TyreSpec) -> float:
+    """Share of its rolling grip a tyre has left while its tread slides at ``slip`` m/s."""
+    past = (slip - spec.slip_from) / (spec.slip_full - spec.slip_from)
+    return 1.0 - (1.0 - spec.slip_grip) * min(1.0, max(0.0, past))
+
+
+BRAKE_SPAN = 0.5
+"""A motor brakes its hardest once it turns this share of its top rate past its target."""
 FLUTTER_WARN = 0.85
 """A wing starts to show stress from this share of its top speed."""
 

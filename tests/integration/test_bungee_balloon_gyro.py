@@ -11,6 +11,7 @@ from torque.domain.design import LinkKind, VehicleDesign
 from torque.domain.parts import DEFAULT_CATALOG, Catalog, JointStrength
 from torque.physics.replay import replay
 from torque.physics.session import RunSession
+from torque.physics.wind import LIFT_FULL_M
 
 # ---- bungee --------------------------------------------------------------------------------
 
@@ -96,8 +97,8 @@ def _kite(balloons: int) -> VehicleDesign:
 def test_enough_balloons_lift_a_light_vehicle_and_drag_caps_the_climb() -> None:
     lift = DEFAULT_CATALOG.balloon.lift
     three = make_sim(_kite(3))
-    three.run(3.0)
-    assert three.vehicle.position[1] > 10.0
+    three.run(1.4)
+    assert 6.0 < three.vehicle.position[1] < LIFT_FULL_M  # still in thick air
     mass = _kite(3).mass()
     terminal = math.sqrt((3 * lift - mass * 9.81) / (3 * DEFAULT_CATALOG.balloon.drag_k))
     assert three.vehicle.velocity[1] == pytest.approx(terminal, rel=0.25)

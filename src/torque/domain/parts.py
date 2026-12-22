@@ -322,6 +322,13 @@ class MotorWheelSpec:
     """Under throttle the motor draws this share of max torque times its spin, on top of
     the work it does: wheels spinning without grip (air, ice, mud) still use charge. Scaled
     by the wheel's size (its mass scale), so big wheels are fast but thirsty."""
+    knee: float = 0.6
+    """Full torque up to this share of the top spin rate; it then fades to none at the top."""
+    brake: float = 0.3
+    """A wheel turning faster than its motor is told to (downhill) is braked with up to this
+    share of the full torque."""
+    regen: float = 0.5
+    """Share of that braking work that goes back into the battery."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,6 +346,11 @@ class TyreSpec:
     """Kept light: pymunk applies spring damping on every solver iteration, so more of it
     turns the tyre rigid against the 0.5 kg node and unsettles the solver."""
     travel: float = 0.18
+    slip_from: float = 0.5
+    slip_full: float = 3.0
+    """A tyre starts to lose grip when its tread slides at ``slip_from`` m/s over the ground,
+    and is down to ``slip_grip`` of it at ``slip_full``."""
+    slip_grip: float = 0.8
 
 
 @dataclass(frozen=True, slots=True)

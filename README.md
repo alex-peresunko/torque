@@ -95,7 +95,12 @@ A run ends when:
 - the vehicle loses all drive because overloaded joints snapped or wheels came off.
 
 Joints break when overloaded: hit a wall hard or land badly off a jump and beams snap and
-wheels come off. Triangulated frames and spring suspension spread the load.
+wheels come off. Triangulated frames and spring suspension spread the load. What breaks off stays
+solid: you can run over your own lost wheel.
+
+Motors pull hardest at low speed and fade toward their top speed. Rolling downhill faster than
+that, they brake a little and charge the battery. Tyres grip best while they roll: a wheel
+that spins or slides holds up to a fifth less.
 
 **The track** is a sequence of zones, each harder than the last, announced by a sign and a
 banner:
@@ -153,7 +158,8 @@ Each wing has a top speed through the air (headwind counts): longer wings lift m
 way sooner, about 90 km/h for a 3 m wing and 130 km/h for a 1 m one. Near it the wing
 flutters (it shakes and buzzes, and the HUD warns); stay over it for 0.6 s and it snaps. The
 build panel shows the top speed of your longest wing. The air also thins with height: wings
-lose lift from 15 m above the ground and have none at 40 m, so every wing has a ceiling.
+and balloons lose lift from 15 m above the ground and have none at 40 m, so everything that flies
+has a ceiling.
 
 **Rockets** are one-shot solid boosters. Each press of `Space` lights the next one, in the
 numbered order you placed them; it pushes 500 N for 2.5 s and burns out, and stays on as a

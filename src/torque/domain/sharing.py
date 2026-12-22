@@ -25,14 +25,14 @@ MAX_CODE_CHARS = 200_000
 MAX_JSON_BYTES = 256 * 1024
 """Decompressed size cap, so a crafted code cannot exhaust memory."""
 
-PHYSICS_VERSION = 1
+PHYSICS_VERSION = 2
 """Bump whenever a change makes old runs replay differently: physics code, part numbers,
 terrain or rules. ``tests/integration/test_physics_version.py`` fails until you do."""
 _PHYSICS_TAG = re.compile(r"\+physics\.(\d+)$")
 
 
 def version_tag(game_version: str) -> str:
-    """What a challenge records as its ``game_version``: ``0.1.0+physics.1``. It lives in that
+    """What a challenge records as its ``game_version``: ``0.1.0+physics.2``. It lives in that
     text, not a field of its own, because older copies of the game refuse unknown fields."""
     return f"{game_version}+physics.{PHYSICS_VERSION}"
 

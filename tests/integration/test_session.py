@@ -62,7 +62,7 @@ def test_out_of_energy_ends_run() -> None:
 def test_core_hitting_ground_ends_run() -> None:
     design = VehicleDesign(name="flop")
     core = design.add_node(0.0, 2.5, is_core=True)
-    base = design.add_node(0.0, 0.45)
+    base = design.add_node(0.1, 0.45)
     design.connect(core.id, base.id, LinkKind.BEAM)  # an unbraced pole falls over
     design.change_ballast(core.id, 5)
     session = RunSession(design, seed=1, config=CFG)

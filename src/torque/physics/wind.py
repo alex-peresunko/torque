@@ -6,8 +6,8 @@ and downdrafts. Near the ground only a share of it reaches the vehicle, so ordin
 driving barely feels it, while anything floating or flying high is pushed about, harder
 the higher it goes.
 
-The air also thins with height: wings lose their lift between ``LIFT_FULL_M`` and
-``LIFT_GONE_M`` above the ground, so every wing has a ceiling.
+The air also thins with height: wings and balloons lose their lift between ``LIFT_FULL_M``
+and ``LIFT_GONE_M`` above the ground, so every flying machine has a ceiling.
 
 Pure and deterministic: it depends only on the seed, the zone plan, x, height and time, so
 replays reproduce it exactly.
@@ -37,12 +37,10 @@ BLEND_M = 20.0
 """The wind changes between neighbouring zones over this distance."""
 VERTICAL_SHARE = 0.3
 """Updrafts and downdrafts reach this share of the horizontal wind."""
-PUSH_K = 0.5
-"""Wind push on a bare part, per metre of its size: ``PUSH_K * size * |w| * w`` (N)."""
 DRAG_K = 0.12
-"""Drag on a bare part moving through the air, per metre of its size:
-``-DRAG_K * size * |v| * v`` (N). Lower than ``PUSH_K`` because a vehicle's parts shelter
-one another; it barely slows driving but caps how fast anything can fly."""
+"""Air force on a vehicle's bare parts, per metre of their size: ``DRAG_K * size * |u| * u``
+(N), with ``u`` the air's velocity past the vehicle. Low, because its parts shelter one
+another; it barely slows driving but caps how fast anything can fly."""
 LIFT_FULL_M = 15.0
 """Wings have their full lift up to this height above the ground."""
 LIFT_GONE_M = 40.0
