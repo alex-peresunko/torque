@@ -18,9 +18,10 @@ from torque.domain.sharing import Challenge, SharingError, decode_any, encode_de
 from torque.domain.validation import Severity, has_errors
 from torque.game.editor import LEFT, BuildEditor, Tool
 from torque.game.keymap import Action, Group
+from torque.game.render import workshop
+from torque.game.render.backdrop import Backdrop
 from torque.game.render.camera import Camera
 from torque.game.render.canvas import Canvas
-from torque.game.render.ground import draw_ground
 from torque.game.render.vehicle import draw_design
 from torque.game.scenes.base import GameContext, Navigator, Scene
 from torque.game.tutorial import CORE_AT, STEPS, Tutorial
@@ -40,6 +41,8 @@ from torque.game.ui.widgets import (
     draw_meter,
     draw_panel,
     draw_pill,
+    draw_raised,
+    draw_side_panel,
     draw_text,
     key_hints_width,
     keycap_width,
@@ -113,6 +116,7 @@ class BuildScene(Scene):
             center=((area.min_x + area.max_x) / 2, (area.min_y + area.max_y) / 2 - 0.3),
         )
         self.width, self.height = 0, 0
+        self.backdrop = Backdrop((display.width, display.height), workshop.SEED)
         self.viewport = pygame.Rect(0, 0, 0, 0)
         self._fit_ppm = 1.0
         self.editor = BuildEditor(design, ctx.config.rules, ctx.catalog)
@@ -144,6 +148,9 @@ class BuildScene(Scene):
         if size == (self.width, self.height):
             return
         self.width, self.height = size
+        time = self.backdrop.time
+        self.backdrop = Backdrop(size, workshop.SEED)
+        self.backdrop.time = time
         self.viewport = pygame.Rect(
             TOOLBAR_W, 0, max(1, self.width - TOOLBAR_W - PANEL_W), max(1, self.height)
         )
@@ -580,6 +587,7 @@ class BuildScene(Scene):
                 self._drop_challenge()
 
     def update(self, dt: float) -> None:
+        self.backdrop.update(dt)
         for tool, button in self.tool_buttons.items():
             button.active = tool is self.editor.tool
         self.snap_button.active = self.editor.snap
@@ -631,17 +639,17 @@ class BuildScene(Scene):
     def _draw_workspace(self, canvas: Canvas) -> None:
         cam = self.camera
         area = self.ctx.config.rules.build_area
+        workshop.draw_backdrop(canvas, self.backdrop)
         canvas.set_clip(self.viewport)
-        canvas.vertical_gradient(self.viewport, ((0.0, theme.BUILD_BG_TOP), (1.0, theme.BUILD_BG)))
-        x_lo, x_hi = cam.visible_x_range(margin_m=1.0)
-        draw_ground(canvas, cam, [(x_lo, 0.0), (x_hi, 0.0)], lambda _x: 0.0)
+        workshop.draw_floor(canvas, cam)
 
         x0, y0 = cam.world_to_screen(area.min_x, area.max_y)
         x1, y1 = cam.world_to_screen(area.max_x, area.min_y)
         area_rect = pygame.Rect(round(x0), round(y0), round(x1 - x0), round(y1 - y0))
-        canvas.rounded_rect(area_rect, (*theme.BUILD_AREA, 150), 4)
+        workshop.draw_hologram(canvas, area_rect)
         self._draw_grid(canvas, area_rect)
         self._draw_area_frame(canvas, area_rect)
+        workshop.draw_shadows(canvas, cam, self.editor.design, self.ctx.catalog)
 
         issues = self.editor.issues
         bad_nodes = {n for i in issues if i.severity is Severity.ERROR for n in i.node_ids}
@@ -657,6 +665,10 @@ class BuildScene(Scene):
             hover_node=hover.id if hover else None,
             font=self.ctx.fonts.label,
         )
+        workshop.draw_reflection(canvas, cam)
+        canvas.set_clip(None)
+        workshop.finish(canvas)
+        canvas.set_clip(self.viewport)
 
         preview = self.editor.link_preview()
         if preview is not None:
@@ -685,13 +697,13 @@ class BuildScene(Scene):
             wx = area.min_x + i * g
             sx, _ = cam.world_to_screen(wx, 0)
             major = abs(wx - round(wx)) < 1e-6
-            color = theme.BUILD_GRID_MAJOR if major else theme.BUILD_GRID
+            color = workshop.grid_color(canvas, major=major)
             canvas.hairline((sx, area_rect.top), (sx, area_rect.bottom - 1), color)
         for j in range(1, steps_y):
             wy = area.min_y + j * g
             _, sy = cam.world_to_screen(0, wy)
             major = abs(wy - round(wy)) < 1e-6
-            color = theme.BUILD_GRID_MAJOR if major else theme.BUILD_GRID
+            color = workshop.grid_color(canvas, major=major)
             canvas.hairline((area_rect.left, sy), (area_rect.right - 1, sy), color)
         # metre labels along the left edge
         for m in range(int(area.min_y) + 1, int(area.max_y) + 1):
@@ -701,20 +713,21 @@ class BuildScene(Scene):
                 self.ctx.fonts.label,
                 f"{m} m",
                 (area_rect.left - 8, sy),
-                theme.TEXT_FAINT,
+                theme.TEXT_DIM,
                 anchor="midright",
             )
 
     def _draw_area_frame(self, canvas: Canvas, area_rect: pygame.Rect) -> None:
         edge = theme.BUILD_AREA_EDGE
-        canvas.rect_outline(area_rect, theme.shade(edge, 0.55), 1, 4)
-        arm = 18
+        canvas.rect_outline(area_rect, theme.shade(edge, 0.6), 1, 4)
+        arm = 22
         for cx, cy, dx, dy in (
             (area_rect.left, area_rect.top, 1, 1),
             (area_rect.right - 1, area_rect.top, -1, 1),
             (area_rect.left, area_rect.bottom - 1, 1, -1),
             (area_rect.right - 1, area_rect.bottom - 1, -1, -1),
         ):
+            canvas.glow((cx, cy), 34, edge, 110)
             canvas.line((cx, cy), (cx + dx * arm, cy), 3, edge)
             canvas.line((cx, cy), (cx, cy + dy * arm), 3, edge)
         area = self.ctx.config.rules.build_area
@@ -726,8 +739,7 @@ class BuildScene(Scene):
     def _draw_toolbar(self, canvas: Canvas) -> None:
         fonts = self.ctx.fonts
         rect = pygame.Rect(0, 0, TOOLBAR_W, self.height)
-        canvas.fill_rect(rect, theme.PANEL)
-        canvas.hairline(rect.topright, rect.bottomright, theme.PANEL_EDGE)
+        draw_side_panel(canvas, rect, lit_edge="right")
         draw_logo(canvas, (28, 32))
         draw_text(canvas, fonts.title, "TORQUE", (48, 32), theme.TEXT, anchor="midleft")
         draw_label(canvas, fonts.label, "Parts & tools", (16, _TOOLS_Y - 20))
@@ -738,8 +750,7 @@ class BuildScene(Scene):
     def _draw_panel(self, canvas: Canvas) -> None:
         fonts = self.ctx.fonts
         rect = pygame.Rect(self.width - PANEL_W, 0, PANEL_W, self.height)
-        canvas.fill_rect(rect, theme.PANEL)
-        canvas.hairline(rect.topleft, rect.bottomleft, theme.PANEL_EDGE)
+        draw_side_panel(canvas, rect, lit_edge="left")
         x, y = rect.x + 18, 18
         inner = PANEL_W - 36
         right = x + inner
@@ -860,7 +871,7 @@ class BuildScene(Scene):
 
     def _draw_tool_card(self, canvas: Canvas, card: pygame.Rect) -> None:
         fonts = self.ctx.fonts
-        canvas.rounded_rect(card, (*theme.PANEL_RAISED, 255), 10, border=(*theme.PANEL_EDGE, 255))
+        draw_raised(canvas, card, theme.PANEL_RAISED, 10, border=(*theme.PANEL_EDGE, 255))
         tool = self.editor.tool
         icon = pygame.Rect(card.x + 14, card.y + 12, 24, 24)
         draw_tool_icon(canvas, tool, icon, True)
@@ -892,9 +903,13 @@ def draw_logo(canvas: Canvas, center: tuple[float, float]) -> None:
     """Small gear mark used next to the wordmark."""
     teeth = 8
     gear: list[tuple[float, float]] = []
-    for k in range(teeth * 2):
-        a = k * math.pi / teeth
-        r = 13 if k % 2 == 0 else 10
+    for k in range(teeth * 4):
+        # four points a tooth: flat tips and roots
+        a = (k - 0.5) * math.tau / (teeth * 4)
+        r = 14.5 if k % 4 < 2 else 10.5
         gear.append((center[0] + math.cos(a) * r, center[1] + math.sin(a) * r))
+    canvas.glow(center, 30, theme.ACCENT, 90)
     canvas.polygon(gear, theme.ACCENT)
-    canvas.circle(center, 5, theme.PANEL)
+    canvas.shade_sphere(center, 11.0, gloss=0.6, strength=0.5)
+    canvas.circle(center, 5.5, theme.ACCENT_DARK)
+    canvas.circle(center, 4.5, theme.PANEL)

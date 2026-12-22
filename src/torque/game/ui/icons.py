@@ -42,12 +42,12 @@ def draw_tool_icon(canvas: Canvas, tool: Tool, rect: pygame.Rect, active: bool) 
         case Tool.THRUSTER:
             parts.paint_thruster(
                 canvas,
-                (rect.x + 8, cy),
+                (rect.x + 12, cy),
                 (rect.right + 4, cy),
-                half - 4,
+                half - 7,
                 toward_b=True,
                 firing=True,
-                flicker=0.4,
+                flicker=0.0,
             )
         case Tool.HINGE:
             parts.paint_hinge(canvas, (cx, cy), half - 3, clockwise=False, on=active)
