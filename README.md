@@ -3,12 +3,14 @@
 Build a vehicle from beams, springs, ropes, bungee cords, pistons, wings, skids, wheels of three
 sizes, motors, rocket thrusters, motor hinges, balloons and gyros, then see how far it gets over
 endless, procedurally generated rough terrain. It is a 2D game with realistic rigid-body physics
-(pymunk), drawn in a clean flat-vector style with pygame-ce. Its sound effects are synthesised in code
+(pymunk), drawn with pygame-ce and OpenGL. Every zone has its own time of
+day and weather, from a golden morning meadow to an ice field under the aurora. Its sound effects are synthesised in code
 at startup, so the game ships no audio files.
 
 | Build mode | Run mode |
 | --- | --- |
 | ![Build mode](docs/screenshots/build.png) | ![Run mode](docs/screenshots/run.png) |
+| ![Cavern](docs/screenshots/cavern.png) | ![Canyon](docs/screenshots/canyon.png) |
 
 The UI font is [Inter](https://github.com/rsms/inter), bundled under the SIL Open Font
 License (`src/torque/assets/fonts/OFL.txt`). The engine sound is a recording, "Car Engine" by
