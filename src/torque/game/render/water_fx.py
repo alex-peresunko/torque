@@ -36,12 +36,13 @@ class _Look:
     """Wave height, as a share of the water's."""
 
 
-_WATER = _Look((28, 86, 112, 236), (62, 146, 166), 70, (214, 238, 240), 1.0)
+_WATER = _Look((28, 86, 112, 236), (74, 176, 196), 78, (214, 238, 240), 1.0)
 _MUD = _Look((*theme.shade(theme.MUD, 0.8), 252), theme.MUD, 215, (176, 150, 118), 0.25)
 _MUD_SHEEN: theme.Color = (196, 206, 214)
 """The sky reflected in wet mud."""
+_ABYSS: theme.Color = (10, 34, 62)
 _FOAM: theme.Color = _WATER.foam
-_WAVE_STEP_M = 0.35
+_WAVE_STEP_M = 0.16
 _MAX_DROPS = 260
 _GRAVITY = -9.81
 
@@ -104,11 +105,30 @@ def draw_water(
             body = [camera.world_to_screen(x, y) for x, y in [*top, *reversed(run)]]
             if not front:
                 canvas.polygon(body, look.deep)
+                if not pool.mud:
+                    xs = [x for x, _ in run]
+                    floor = [(x, min(y, _floor_at(run, xs, x))) for x, y in top]
+                    canvas.gradient_strip(
+                        [camera.world_to_screen(x, y) for x, y in top],
+                        [camera.world_to_screen(x, y) for x, y in floor],
+                        (*look.shallow, 120),
+                        (*_ABYSS, 200),
+                    )
                 _draw_depth_bands(canvas, camera, run, top, look.shallow)
                 continue
             canvas.polygon(body, (*look.shallow, look.tint))
             line = [camera.world_to_screen(x, y) for x, y in top]
-            canvas.polyline(line, max(1.5, camera.scale(0.05)), (*look.foam, 200))
+            xs = [x for x, _ in run]
+            floor = [camera.world_to_screen(x, min(y, _floor_at(run, xs, x))) for x, y in top]
+            canvas.mirror(
+                line,
+                floor,
+                alpha=95 if pool.mud else 215,
+                fade=camera.scale(0.5 if pool.mud else 1.5),
+                ripple=1.0 if pool.mud else 4.0,
+                time=t,
+            )
+            canvas.polyline(line, max(1.5, camera.scale(0.035)), look.foam)
             if pool.mud:
                 _draw_glints(canvas, camera, top, 0.0, (*_MUD_SHEEN, 90), depth=0.035)
                 _draw_mud_blobs(canvas, camera, top, t)
@@ -227,7 +247,7 @@ class Splashes:
                         rng.uniform(-1.6, 1.6),
                         up,
                         rng.uniform(0.6, 1.2),
-                        rng.uniform(0.03, 0.08),
+                        rng.uniform(0.02, 0.055),
                         color,
                         floor=level,
                     )

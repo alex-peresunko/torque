@@ -104,6 +104,10 @@ class Sparks:
             )
 
     def draw(self, canvas: Canvas, camera: Camera) -> None:
+        with canvas.unlit():
+            self._draw(canvas, camera)
+
+    def _draw(self, canvas: Canvas, camera: Camera) -> None:
         for s in self.sparks:
             t = s.age / s.life
             head = camera.world_to_screen(s.x, s.y)

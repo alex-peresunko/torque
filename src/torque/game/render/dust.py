@@ -19,7 +19,8 @@ from torque.physics.vehicle import Vehicle
 HeightFn = Callable[[float], float]
 ColorFn = Callable[[float], theme.Color]
 
-_MAX_PUFFS = 160
+_MAX_PUFFS = 220
+_SMOKE: theme.Color = (226, 222, 224)
 _CONTACT_M = 0.16
 """How close a wheel's bottom must be to the ground line to raise dust (the ground
 collides as segments ~0.1 m thick)."""
@@ -44,6 +45,7 @@ class Dust:
         self.puffs: list[_Puff] = []
         self._rng = random.Random(seed)
         self._due: dict[int, float] = {}
+        self._smoke_due = 0.0
 
     def update(self, dt: float, vehicle: Vehicle, height: HeightFn, color_at: ColorFn) -> None:
         """Age the puffs and raise new ones under wheels that roll or spin on the ground."""
@@ -74,6 +76,37 @@ class Dust:
                 due -= 1.0
                 self._emit(x, ground, vx, r, intensity=intensity, color=color_at(x))
             self._due[wheel_id] = min(due, 1.0)
+
+        self._smoke(dt, vehicle)
+
+    def _smoke(self, dt: float, vehicle: Vehicle) -> None:
+        """Pale smoke rolling out behind every burning rocket."""
+        rng = self._rng
+        for t in vehicle.thrusters.values():
+            link = vehicle.links[t.link_id]
+            if not t.firing or link.body is None or link.shape is None:
+                continue
+            a = link.body.local_to_world(link.shape.a)
+            b = link.body.local_to_world(link.shape.b)
+            push = (b - a).normalized() * (1.0 if t.direction > 0 else -1.0)
+            nozzle = (a + b) / 2 - push * 0.6
+            self._smoke_due += 45.0 * dt
+            while self._smoke_due >= 1.0:
+                self._smoke_due -= 1.0
+                if len(self.puffs) >= _MAX_PUFFS:
+                    continue
+                drift = link.body.velocity * 0.3 - push * rng.uniform(2.0, 5.0)
+                self.puffs.append(
+                    _Puff(
+                        x=nozzle.x,
+                        y=nozzle.y,
+                        vx=drift.x + rng.uniform(-0.5, 0.5),
+                        vy=drift.y + rng.uniform(-0.3, 0.7),
+                        size=rng.uniform(0.16, 0.3),
+                        life=rng.uniform(0.9, 1.9),
+                        color=_SMOKE,
+                    )
+                )
 
     def _emit(
         self, x: float, ground: float, vx: float, r: float, *, intensity: float, color: theme.Color

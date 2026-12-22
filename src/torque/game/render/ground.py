@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import weakref
 from collections.abc import Callable, Sequence
 from functools import lru_cache
 
@@ -14,7 +15,7 @@ from torque.game.render.backdrop import hash01
 from torque.game.render.camera import Camera
 from torque.game.render.canvas import AnyColor, Canvas
 from torque.game.ui import theme
-from torque.physics.terrain import FeatureKind, TerrainStream, ZoneKind
+from torque.physics.terrain import FeatureKind, TerrainGenerator, TerrainStream, ZoneKind
 from torque.physics.terrain.caves import Cave
 
 Point = tuple[float, float]
@@ -27,6 +28,39 @@ _SOIL_TILE_M = 6.0
 _CAP_TILE_M = 2.5
 _ROCK_TILE_M = 4.0
 """World size of one repeat of the soil, surface and rock detail textures."""
+
+
+_MAX_KNOWN = 40_000
+_Known = tuple[dict[float, float], dict[float, float], dict[float, float | None]]
+_KNOWN: weakref.WeakKeyDictionary[TerrainGenerator, _Known] = weakref.WeakKeyDictionary()
+
+
+class _Shape:
+    """The track's heights, remembered: painters ask for the same fixed points every frame."""
+
+    def __init__(self, generator: TerrainGenerator) -> None:
+        self._gen = generator
+        self._hills, self._ground, self._roofs = _KNOWN.setdefault(generator, ({}, {}, {}))
+        for known in (self._hills, self._ground, self._roofs):
+            if len(known) > _MAX_KNOWN:
+                known.clear()
+
+    def hill(self, x: float) -> float:
+        y = self._hills.get(x)
+        if y is None:
+            y = self._hills[x] = self._gen.hill_height(x)
+        return y
+
+    def height(self, x: float) -> float:
+        y = self._ground.get(x)
+        if y is None:
+            y = self._ground[x] = self._gen.height(x)
+        return y
+
+    def roof(self, x: float) -> float | None:
+        if x not in self._roofs:
+            self._roofs[x] = self._gen.roof(x)
+        return self._roofs[x]
 
 
 def _textured(
@@ -91,7 +125,7 @@ def _blended(a: ZoneKind, b: ZoneKind, step: int) -> theme.GroundPalette:
     )
 
 
-def _palette_at(terrain: TerrainStream, x: float) -> theme.GroundPalette:
+def palette_at(terrain: TerrainStream, x: float) -> theme.GroundPalette:
     """Zone palette at ``x``, cross-faded in a few steps around zone boundaries."""
     gen = terrain.generator
     zone = gen.zone_at(x)
@@ -109,7 +143,12 @@ def _palette_at(terrain: TerrainStream, x: float) -> theme.GroundPalette:
 
 def dust_color(terrain: TerrainStream, x: float) -> theme.Color:
     """Colour of the dust the wheels raise at ``x``: the zone's topsoil, sun-bleached."""
-    return theme.lerp_color(_palette_at(terrain, x).top, theme.DUST_LIGHT, 0.45)
+    return theme.lerp_color(palette_at(terrain, x).top, theme.DUST_LIGHT, 0.65)
+
+
+_SUN_DEPTH_M = 5.0
+"""Daylight has left the soil this far under the surface."""
+_DEEP: theme.Color = (10, 8, 18)
 
 
 def draw_terrain(canvas: Canvas, camera: Camera, terrain: TerrainStream) -> None:
@@ -118,21 +157,33 @@ def draw_terrain(canvas: Canvas, camera: Camera, terrain: TerrainStream) -> None
     points = [p for chunk in terrain.chunks for p in chunk.points if x0 <= p[0] <= x1]
     if len(points) < 2:
         return
-    gen = terrain.generator
+    gen = _Shape(terrain.generator)
     rocks = [_rock_height(terrain, x) for x, _ in points]
     ground = [(x, y - r) for (x, y), r in zip(points, rocks, strict=True)]
-    hills = [gen.hill_height(x) for x, _ in points]
-    _draw_far_wall(canvas, camera, ground, hills, _palette_at(terrain, points[0][0]))
+    hills = [gen.hill(x) for x, _ in points]
+    _draw_far_wall(canvas, camera, ground, hills, palette_at(terrain, points[0][0]))
 
     start = 0
-    palette = _palette_at(terrain, points[0][0])
+    palette = palette_at(terrain, points[0][0])
     for i in range(1, len(points)):
-        here = _palette_at(terrain, (points[i - 1][0] + points[i][0]) / 2)
+        here = palette_at(terrain, (points[i - 1][0] + points[i][0]) / 2)
         if here is not palette:
             draw_ground(canvas, camera, ground[start:i], gen.height, palette, base=hills[start:i])
             start, palette = i - 1, here
     draw_ground(canvas, camera, ground[start:], gen.height, palette, base=hills[start:])
+    draw_depth(canvas, camera, [(x, max(y, h)) for (x, y), h in zip(ground, hills, strict=True)])
     _draw_rocks(canvas, camera, terrain, x0, x1)
+
+
+def draw_depth(canvas: Canvas, camera: Camera, surface: Sequence[Point]) -> None:
+    """The light dying out in the earth: darker the deeper below ``surface``."""
+    top = [camera.world_to_screen(x, y - 0.3) for x, y in surface]
+    low = [camera.world_to_screen(x, y - _SUN_DEPTH_M) for x, y in surface]
+    canvas.gradient_strip(top, low, (*_DEEP, 0), (*_DEEP, 205))
+    bottom = canvas.get_height() + 10.0
+    if min(y for _, y in low) < bottom:
+        floor = [(x, max(y, bottom)) for x, y in low]
+        canvas.gradient_strip(low, floor, (*_DEEP, 205), (*_DEEP, 205))
 
 
 # ---- caves ----------------------------------------------------------------------------------
@@ -141,6 +192,7 @@ def draw_terrain(canvas: Canvas, camera: Camera, terrain: TerrainStream) -> None
 def _roof_lines(camera: Camera, terrain: TerrainStream) -> list[tuple[Cave, list[Point]]]:
     """Every cave roof in view, sampled like the physics roof (world metres)."""
     gen = terrain.generator
+    shape = _Shape(gen)
     x0, x1 = camera.visible_x_range(margin_m=2.0)
     step = gen.config.segment_length_m
     out: list[tuple[Cave, list[Point]]] = []
@@ -150,19 +202,28 @@ def _roof_lines(camera: Camera, terrain: TerrainStream) -> list[tuple[Cave, list
             continue
         xs = {lo, hi, *cave.knot_xs(lo, hi)}
         xs.update(k * step for k in range(math.ceil(lo / step), math.floor(hi / step) + 1))
-        line = [(x, y) for x in sorted(xs) if (y := gen.roof(x)) is not None]
+        line = [(x, y) for x in sorted(xs) if (y := shape.roof(x)) is not None]
         if len(line) >= 2:
             out.append((cave, line))
     return out
 
 
+def inside_cave(camera: Camera, terrain: TerrainStream) -> bool:
+    """Whether rock fills the whole view, so nothing behind the cave shows."""
+    x0, x1 = camera.visible_x_range(margin_m=0.5)
+    return any(c.start <= x0 and x1 <= c.end for c in terrain.generator.caves_between(x0, x1))
+
+
 def draw_cave_backs(canvas: Canvas, camera: Camera, terrain: TerrainStream) -> None:
     """The dark far wall of each cave in view, from its roof down behind the floor."""
-    gen = terrain.generator
+    gen = _Shape(terrain.generator)
     for cave, line in _roof_lines(camera, terrain):
         floor = [(x, gen.height(x) - 3.0) for x, _ in reversed(line)]
         wall = [camera.world_to_screen(x, y) for x, y in (*line, *floor)]
         _textured(canvas, camera, wall, textures.rock(), theme.CAVE_WALL, tile_m=_ROCK_TILE_M)
+        mist = [camera.world_to_screen(x, gen.height(x) + 2.6) for x, _ in line]
+        low = [camera.world_to_screen(x, gen.height(x) - 0.4) for x, _ in line]
+        canvas.gradient_strip(mist, low, (*theme.CAVE_MIST, 0), (*theme.CAVE_MIST, 150))
         # daylight reaches a little way in at the mouth and the exit
         for x, side in ((cave.start, 1.0), (cave.end, -1.0)):
             if not line[0][0] <= x <= line[-1][0]:
@@ -275,16 +336,30 @@ def draw_ground(
     _textured(canvas, camera, cap, surface, palette.cap_dark, tile_m=_CAP_TILE_M)
     inner = [camera.world_to_screen(x, y - d * 0.78) for x, y, d in _cap_edge(points, grassy)]
     _textured(canvas, camera, [*top, *reversed(inner)], surface, palette.cap, tile_m=_CAP_TILE_M)
-    canvas.polyline(top, max(2.0, camera.scale(0.05)), palette.cap_light)
+    for run in _walkable(top):
+        canvas.polyline(run, max(2.0, camera.scale(0.05)), palette.cap_light)
     x0, x1 = points[0][0], points[-1][0]
     if palette.stones:
         _draw_surface_stones(canvas, camera, x0=x0, x1=x1, height=height, palette=palette)
     if palette.shrubs:
         _draw_shrubs(canvas, camera, x0=x0, x1=x1, height=height)
-    if palette.tufts:
+    if palette.tufts and not canvas.rich:  # a rich canvas grows real grass instead
         _draw_tufts(canvas, camera, x0=x0, x1=x1, height=height, palette=palette)
     if palette.flowers:
         _draw_flowers(canvas, camera, x0=x0, x1=x1, height=height, palette=palette)
+
+
+def _walkable(line: Sequence[Point]) -> list[list[Point]]:
+    """The parts of a screen ``line`` that are not cliffs, which catch no light on top."""
+    runs: list[list[Point]] = [[]]
+    for a, b in itertools.pairwise(line):
+        if abs(b[1] - a[1]) > 3.0 * abs(b[0] - a[0]):
+            runs.append([])
+            continue
+        if not runs[-1]:
+            runs[-1].append(a)
+        runs[-1].append(b)
+    return [r for r in runs if len(r) >= 2]
 
 
 _SCALLOP_M = 0.42
@@ -313,6 +388,7 @@ def _draw_rocks(
     canvas: Canvas, camera: Camera, terrain: TerrainStream, x0: float, x1: float
 ) -> None:
     gen = terrain.generator
+    shape = _Shape(gen)
     if gen.config.amplitude_scale == 0.0:
         return
     for zone in gen.plan.zones_between(max(x0, gen.config.start_pad_m), x1):
@@ -320,7 +396,7 @@ def _draw_rocks(
             if feature.kind is not FeatureKind.ROCKS or feature.end < x0 or feature.start > x1:
                 continue
             for k, rock in enumerate(_split_rocks(feature.knots)):
-                _draw_rock(canvas, camera, gen.hill_height, rock, k)
+                _draw_rock(canvas, camera, shape.hill, rock, k)
 
 
 def _split_rocks(knots: Sequence[tuple[float, float]]) -> list[list[tuple[float, float]]]:

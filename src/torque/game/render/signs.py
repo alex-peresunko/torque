@@ -39,7 +39,8 @@ def draw_distance_markers(
             continue
         top = _flag_post(canvas, camera, x, ground, theme.FLAG if d else theme.TEXT)
         label = "START" if d == 0 else f"{d} m"
-        draw_pill(canvas, fonts.label, label, (top[0], top[1] - 18), theme.PANEL, alpha=200)
+        with canvas.unlit():
+            draw_pill(canvas, fonts.label, label, (top[0], top[1] - 18), theme.PANEL, alpha=200)
 
     if best_m is not None and best_m > 1.0:
         x = start_x + best_m
@@ -58,7 +59,14 @@ def draw_distance_markers(
 def draw_zone_signs(
     canvas: Canvas, camera: Camera, terrain: TerrainStream, fonts: theme.Fonts
 ) -> None:
-    """A sign post at the entrance of every zone in view."""
+    """A sign post at the entrance of every zone in view, lit so it reads at night."""
+    with canvas.unlit():
+        _draw_zone_signs(canvas, camera, terrain, fonts)
+
+
+def _draw_zone_signs(
+    canvas: Canvas, camera: Camera, terrain: TerrainStream, fonts: theme.Fonts
+) -> None:
     x0, x1 = camera.visible_x_range(margin_m=4.0)
     gen = terrain.generator
     for zone in gen.plan.zones_between(max(x0, gen.config.start_pad_m), x1):
@@ -101,7 +109,12 @@ _BOLT = ((0.1, -0.42), (-0.16, 0.04), (0.0, 0.04), (-0.08, 0.42), (0.18, -0.06),
 
 
 def draw_fuel_boxes(canvas: Canvas, camera: Camera, fuel: FuelBoxes) -> None:
-    """Fuel boxes in view: a battery crate with a bolt, or a faint outline once taken."""
+    """Fuel boxes in view: a glowing battery crate, or a faint outline once taken."""
+    with canvas.unlit():
+        _draw_fuel_boxes(canvas, camera, fuel)
+
+
+def _draw_fuel_boxes(canvas: Canvas, camera: Camera, fuel: FuelBoxes) -> None:
     x0, x1 = camera.visible_x_range(margin_m=1.0)
     for box in fuel.between(x0, x1):
         cx, base_y = camera.world_to_screen(box.x, box.y)

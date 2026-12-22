@@ -131,5 +131,46 @@ def haze() -> pygame.Surface:
     return _to_surface(0.6 * _noise(51, 3.0) + 0.4 * _noise(52, 1.4), 6.0)
 
 
-ALL = (soil, grass, grit, rock, crag, haze)
+def _worley(seed: int, cells: int) -> _Array:
+    """Tileable distance to the nearest of ``cells``² jittered points, 1 at a point."""
+    rng = np.random.default_rng(seed)
+    jitter = rng.uniform(0.0, 1.0, (cells, cells, 2))
+    axis = np.arange(SIZE) / SIZE * cells
+    ys, xs = np.meshgrid(axis, axis, indexing="ij")
+    cy, cx = np.floor(ys).astype(int), np.floor(xs).astype(int)
+    nearest = np.full((SIZE, SIZE), 9.0)
+    for oy in (-1, 0, 1):
+        for ox in (-1, 0, 1):
+            point = jitter[(cy + oy) % cells, (cx + ox) % cells]
+            dy = cy + oy + point[..., 0] - ys
+            dx = cx + ox + point[..., 1] - xs
+            nearest = np.minimum(nearest, np.hypot(dx, dy))
+    out: _Array = np.clip(1.0 - nearest, 0.0, 1.0)
+    return out
+
+
+@functools.cache
+def sky_noise() -> _Array:
+    """RGBA noise the sky shader builds clouds from: smooth, billowing, fine and broad."""
+
+    def unit(value: _Array) -> _Array:
+        """Spread over 0..1 by its own range, clipping the outliers."""
+        lo, hi = np.percentile(value, (1, 99))
+        out: _Array = np.clip((value - lo) / (hi - lo), 0.0, 1.0)
+        return out
+
+    billows = 0.6 * _worley(71, 5) + 0.27 * _worley(72, 11) + 0.13 * _worley(73, 23)
+    channels = (unit(_noise(74, 3.0)), unit(billows), unit(_noise(75, 1.8)), unit(_noise(76, 3.6)))
+    return np.ascontiguousarray((np.stack(channels, axis=2) * 255).astype(np.uint8))
+
+
+@functools.cache
+def ridges() -> pygame.Surface:
+    """Folded mountainside as heights: sharp crests and gullies, for the relief of peaks."""
+    folds = 1.0 - np.abs(_noise(81, 3.4))
+    spurs = 1.0 - np.abs(_noise(82, 2.8))
+    return _to_surface(0.7 * folds + 0.45 * spurs + 0.05 * _noise(83, 1.2), 46.0)
+
+
+ALL = (soil, grass, grit, rock, crag, haze, ridges)
 """Every detail texture, so a renderer can prepare them all before the first frame."""

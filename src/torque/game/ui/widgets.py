@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Literal
 
 import pygame
 
@@ -30,6 +31,45 @@ def draw_panel(
         radius,
         border=(*theme.PANEL_EDGE, min(255, alpha)),
     )
+
+
+def draw_side_panel(
+    canvas: Canvas, rect: pygame.Rect, *, lit_edge: Literal["left", "right"]
+) -> None:
+    """A full-height glass panel over the scene, its inner edge catching the light."""
+    x0, x1 = float(rect.left), float(rect.right)
+    top, bottom = float(rect.top), float(rect.bottom)
+    canvas.gradient_strip(
+        [(x0, top), (x1, top)],
+        [(x0, bottom), (x1, bottom)],
+        (*theme.PANEL_RAISED, 228),
+        (*theme.shade(theme.PANEL, 0.7), 244),
+    )
+    x = x1 - 1 if lit_edge == "right" else x0
+    if not canvas.rich:
+        canvas.hairline((x, top), (x, bottom), theme.PANEL_EDGE)
+        return
+    middle = (top + bottom) / 2
+    for y0, y1, a0, a1 in ((top, middle, 40, 190), (middle, bottom, 190, 30)):
+        canvas.gradient_strip(
+            [(x, y0), (x + 1, y0)],
+            [(x, y1), (x + 1, y1)],
+            (*theme.PANEL_GLINT, a0),
+            (*theme.PANEL_GLINT, a1),
+        )
+
+
+def draw_raised(
+    canvas: Canvas,
+    rect: pygame.Rect,
+    fill: theme.Color,
+    radius: int,
+    *,
+    border: theme.RGBA | None = None,
+) -> None:
+    """A softly domed plate: lighter toward the top, with a thin lit rim."""
+    canvas.rounded_gradient(rect, theme.shade(fill, 1.09), theme.shade(fill, 0.84), radius)
+    canvas.rect_outline(rect, border or (*theme.PANEL_GLINT, 46), 1, radius)
 
 
 def draw_text(
@@ -78,6 +118,27 @@ def draw_label(
         x += glyph.width + 1
         height = max(height, glyph.height)
     return pygame.Rect(round(start), round(y), round(x - start), height)
+
+
+def spaced_width(font: pygame.font.Font, text: str, gap: float) -> float:
+    """Width of ``text`` with ``gap`` px between its letters."""
+    return sum(font.size(ch)[0] for ch in text) + gap * max(0, len(text) - 1)
+
+
+def draw_spaced(
+    canvas: Canvas,
+    font: pygame.font.Font,
+    text: str,
+    midtop: tuple[float, float],
+    *,
+    color: theme.Color,
+    gap: float,
+) -> None:
+    """A centred line of ``text`` with ``gap`` px of air between the letters."""
+    x = midtop[0] - spaced_width(font, text, gap) / 2
+    for ch in text:
+        canvas.text(font, ch, (x, midtop[1]), color)
+        x += font.size(ch)[0] + gap
 
 
 def keycap_width(font: pygame.font.Font, key: str) -> int:
@@ -211,7 +272,10 @@ class Button:
             if hovered and not self.disabled:
                 base = theme.shade(base, 1.12)
             canvas.drop_shadow(self.rect, radius, blur=10, offset=(0, 4), alpha=90)
-            canvas.rounded_rect(self.rect, (*base, 255), radius)
+            if not self.disabled:
+                canvas.glow(self.rect.center, round(self.rect.width * 0.62), theme.ACCENT, 60)
+            rim = (*theme.shade(base, 1.45), 200)
+            draw_raised(canvas, self.rect, base, radius, border=rim)
             text_color = theme.TEXT_DIM if self.disabled else theme.PANEL
             draw_text(canvas, fonts.large, self.label, self.rect.center, text_color, center=True)
             if self.hotkey_hint:
@@ -226,11 +290,15 @@ class Button:
             return
 
         if self.active:
-            canvas.rounded_rect(self.rect, (*theme.ACCENT, 38), radius, border=(*theme.ACCENT, 200))
+            canvas.drop_shadow(self.rect, radius, blur=8, offset=(0, 2), alpha=80)
+            lit = theme.lerp_color(theme.BUTTON, theme.ACCENT, 0.26)
+            draw_raised(canvas, self.rect, lit, radius, border=(*theme.ACCENT, 235))
         elif hovered:
-            canvas.rounded_rect(self.rect, (*theme.BUTTON_HOVER, 255), radius)
+            draw_raised(
+                canvas, self.rect, theme.BUTTON_HOVER, radius, border=(*theme.PANEL_GLINT, 130)
+            )
         else:
-            canvas.rounded_rect(self.rect, (*theme.BUTTON, 255), radius)
+            draw_raised(canvas, self.rect, theme.BUTTON, radius)
         if self.tile:
             self._draw_tile(canvas, fonts)
             return
@@ -259,9 +327,9 @@ class Button:
     def _draw_tile(self, canvas: Canvas, fonts: theme.Fonts) -> None:
         r = self.rect
         if self.icon is not None:
-            side = max(14, min(26, r.height - 24))  # shrinks on short tiles, clear of the label
+            side = max(14, min(30, r.height - 22))  # shrinks on short tiles, clear of the label
             box = pygame.Rect(0, 0, side, side)
-            box.center = (r.centerx, r.y + 7 + side // 2)
+            box.center = (r.centerx, r.y + 5 + side // 2)
             self.icon(canvas, box, self.active)
         text_color = theme.ACCENT if self.active else theme.TEXT_DIM
         draw_text(

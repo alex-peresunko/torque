@@ -12,6 +12,8 @@ from dataclasses import dataclass
 
 import moderngl
 
+from torque.game.render.moods import Mood
+
 _QUAD_VERTEX = """
 #version 330
 in vec2 in_pos;
@@ -32,6 +34,10 @@ void main() {
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     // soft knee: only the brightest parts (the sun and its halo, glints)
     float k = smoothstep(0.93, 1.0, l);
+    // and things that glow in a colour: one channel full, others well below it
+    float top = max(c.r, max(c.g, c.b));
+    float low = min(c.r, min(c.g, c.b));
+    k = max(k, 0.75 * smoothstep(0.94, 1.0, top) * smoothstep(0.35, 0.6, top - low));
     f_color = vec4(c * k, 1.0);
 }
 """
@@ -85,12 +91,15 @@ uniform sampler2D u_scene;
 uniform sampler2D u_bloom_near;
 uniform sampler2D u_bloom_far;
 uniform sampler2D u_shafts;
+uniform vec3 u_warm;    // tint of the highlights
+uniform vec3 u_cool;    // tint of the shadows
+uniform float u_glow;
 in vec2 v_uv;
 out vec4 f_color;
 void main() {
     vec3 c = texture(u_scene, v_uv).rgb;
-    vec3 bloom = texture(u_bloom_near, v_uv).rgb * 0.12 + texture(u_bloom_far, v_uv).rgb * 0.18;
-    vec3 shafts = texture(u_shafts, v_uv).rgb * vec3(1.0, 0.92, 0.76);
+    vec3 bloom = texture(u_bloom_near, v_uv).rgb * 0.2 + texture(u_bloom_far, v_uv).rgb * 0.3;
+    vec3 shafts = texture(u_shafts, v_uv).rgb * u_warm * u_glow;
     // light adds like light: screen it in, so whites do not clip harshly
     c = 1.0 - (1.0 - c) * (1.0 - bloom) * (1.0 - shafts * 0.55);
     // gentle filmic contrast around the middle greys
@@ -98,9 +107,11 @@ void main() {
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     c = mix(vec3(l), c, 1.1);
     // warm highlights, cool shadows
-    c += vec3(0.022, 0.008, -0.02) * smoothstep(0.45, 1.0, l);
-    c += vec3(-0.012, 0.0, 0.02) * (1.0 - smoothstep(0.0, 0.45, l));
-    f_color = vec4(clamp(c, 0.0, 1.0), 1.0);
+    c += (u_warm - dot(u_warm, vec3(0.333))) * 0.1 * smoothstep(0.4, 1.0, l);
+    c += (u_cool - dot(u_cool, vec3(0.333))) * 0.09 * (1.0 - smoothstep(0.0, 0.5, l));
+    vec2 q = fract(gl_FragCoord.xy * vec2(0.0671, 0.0583));
+    float grain = fract(52.98 * fract(dot(q, vec2(1.0, 1.7)))) - 0.5;
+    f_color = vec4(clamp(c + grain / 200.0, 0.0, 1.0), 1.0);
 }
 """
 
@@ -147,8 +158,10 @@ class PostProcess:
         scene: moderngl.Texture,
         out: moderngl.Framebuffer,
         sun: tuple[float, float],
+        mood: Mood | None = None,
     ) -> None:
-        """Draw the finished ``scene`` into ``out`` (same size); ``sun`` in 0..1 texture space."""
+        """Draw the finished ``scene`` into ``out`` (same size), graded in the light of
+        ``mood``; ``sun`` in 0..1 texture space."""
         ctx = self.ctx
         w, h = scene.size
         self._ensure((w, h))
@@ -175,6 +188,10 @@ class PostProcess:
         self.shafts["u_aspect"] = w / h
         self.shafts_vao.render(moderngl.TRIANGLE_STRIP)
 
+        warm, cool = ((255, 235, 194), (100, 120, 160)) if mood is None else (mood.sun, mood.high)
+        self.composite["u_warm"] = tuple(c / 255 for c in warm)
+        self.composite["u_cool"] = tuple(c / 255 for c in cool)
+        self.composite["u_glow"] = 1.0 if mood is None else mood.glow
         scene.filter = (moderngl.LINEAR, moderngl.LINEAR)
         out.use()
         ctx.viewport = (0, 0, w, h)

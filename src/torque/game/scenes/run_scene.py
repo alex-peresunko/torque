@@ -11,12 +11,21 @@ from torque.domain.design import VehicleDesign
 from torque.domain.sharing import Challenge, encode_challenge, version_tag
 from torque.game.audio.run_sounds import RunSounds
 from torque.game.keymap import Action, Group
+from torque.game.render.ambience import draw_drift
 from torque.game.render.backdrop import Backdrop, scenery_at, sun_position
 from torque.game.render.birds_fx import draw_birds
 from torque.game.render.camera import Camera
 from torque.game.render.canvas import Canvas, Frozen
+from torque.game.render.cave_fx import draw_crystals
 from torque.game.render.dust import Dust
-from torque.game.render.ground import draw_cave_backs, draw_cave_roofs, draw_terrain, dust_color
+from torque.game.render.grass import draw_grass
+from torque.game.render.ground import (
+    draw_cave_backs,
+    draw_cave_roofs,
+    draw_terrain,
+    dust_color,
+    inside_cave,
+)
 from torque.game.render.gusts import Gusts
 from torque.game.render.hud import (
     Rival,
@@ -32,7 +41,10 @@ from torque.game.render.hud import (
     trick_popup,
 )
 from torque.game.render.ice_fx import draw_ice
+from torque.game.render.lamps import draw_headlight, world_lamps
+from torque.game.render.moods import mood_at
 from torque.game.render.obstacles_fx import draw_obstacles
+from torque.game.render.scarf import Scarf
 from torque.game.render.signs import draw_distance_markers, draw_fuel_boxes, draw_zone_signs
 from torque.game.render.sparks import Sparks
 from torque.game.render.storm_fx import StormFx
@@ -166,6 +178,7 @@ class RunScene(Scene):
         self.gusts = Gusts(self.seed)
         self.storm_fx = StormFx(self.seed)
         self.splashes = Splashes(self.seed)
+        self.scarf = Scarf(self.session.vehicle)
         self.shake = 0.0
         """Camera shake amplitude, metres; decays each frame."""
         self._sky_look = 0.0
@@ -351,6 +364,7 @@ class RunScene(Scene):
         self.sparks.update(
             dt * speed * scale if steps else 0.0, self.session.vehicle, self.sounds.last_impact
         )
+        self.scarf.update(dt * speed * scale, self.session.vehicle)
         self.gusts.update(dt * speed * scale, self.session.vehicle.air, self.camera)
         strikes = self.session.take_strikes()
         for strike in strikes:
@@ -488,8 +502,15 @@ class RunScene(Scene):
 
     def _draw_scene(self, canvas: Canvas) -> None:
         terrain = self.session.terrain
-        self.backdrop.draw(canvas, self.camera, *scenery_at(terrain.generator, self.camera.cx))
+        gen = terrain.generator
+        mood = mood_at(gen, self.camera.cx)
+        if not inside_cave(self.camera, terrain):
+            self.backdrop.draw(canvas, self.camera, *scenery_at(gen, self.camera.cx), mood)
+        lamps = world_lamps(self.session, self.camera, mood, self.storm_fx)
+        canvas.set_light(mood.light, lamps)
         draw_cave_backs(canvas, self.camera, terrain)
+        draw_crystals(canvas, self.camera, terrain)
+        draw_grass(canvas, self.camera, terrain, mood, front=False)
         draw_terrain(canvas, self.camera, terrain)
         draw_ice(canvas, self.camera, terrain)
         draw_cave_roofs(canvas, self.camera, terrain)
@@ -506,6 +527,7 @@ class RunScene(Scene):
         self.dust.draw(canvas, self.camera)
         with self.poses.blended(self.stepper.alpha):
             draw_obstacles(canvas, self.camera, self.session.obstacles, self.session.time)
+            self.scarf.draw(canvas, self.camera, self.scarf.knot_at(self.session.vehicle))
             draw_vehicle(
                 canvas,
                 self.camera,
@@ -513,14 +535,23 @@ class RunScene(Scene):
                 terrain.generator.height,
                 font=self.ctx.fonts.label,
             )
+            draw_headlight(canvas, self.camera, self.session.vehicle, mood)
+        wheels = [
+            (w.body.position.x, w.body.position.y - w.shape.radius, w.shape.radius)
+            for w in self.session.vehicle.wheels.values()
+        ]
+        draw_grass(canvas, self.camera, terrain, mood, wheels, front=True)
+        draw_ice(canvas, self.camera, terrain, shine=True)
         draw_water(canvas, self.camera, terrain, self.session.time, front=True)
         self.splashes.draw(canvas, self.camera)
         self.sparks.draw(canvas, self.camera)
         draw_birds(canvas, self.camera, self.session.birds, self.session.time)
         self.storm_fx.draw_pops(canvas, self.camera)
-        self.storm_fx.draw_bolts(canvas, self.camera)
         self.gusts.draw(canvas, self.camera)
-        canvas.post_process(sun_position(canvas.get_size()))
+        canvas.set_light()
+        self.storm_fx.draw_bolts(canvas, self.camera)
+        draw_drift(canvas, self.camera, mood, self.backdrop.time, gen.height)
+        canvas.post_process(sun_position(canvas.get_size(), mood), mood)
         canvas.vignette()
         self.storm_fx.draw_flash(canvas)
 

@@ -15,11 +15,14 @@ import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass
 from typing import Literal
 
+import numpy as np
 import pygame
 
 from torque.game.render import prims
+from torque.game.render.moods import Mood, lit
 from torque.game.ui import theme
 
 Point = tuple[float, float]
@@ -62,6 +65,24 @@ def anchored(size: tuple[float, float], pos: Point, anchor: Anchor) -> Point:
     return x, y
 
 
+@dataclass(frozen=True, slots=True)
+class Lamp:
+    """A light in the world, for :meth:`Canvas.set_light`. Positions in logical px."""
+
+    pos: Point
+    radius: float
+    color: theme.Color
+    power: float = 1.0
+    direction: float = 0.0
+    """Angle of a beam's axis (radians, screen, y down)."""
+    spread: float = math.pi
+    """Half-angle of the beam; ``pi`` shines all round."""
+
+
+MAX_LAMPS = 12
+WHITE: theme.Color = (255, 255, 255)
+
+
 class Frozen:
     """A blurred, darkened still of a frame, from :meth:`Canvas.freeze`. Only the canvas
     that made it can draw it."""
@@ -77,6 +98,11 @@ class Canvas(ABC):
     def scale(self) -> float:
         """Device pixels per logical pixel: 1 in software, 2 on Retina with the GPU."""
         return 1.0
+
+    @property
+    def rich(self) -> bool:
+        """Whether the canvas draws GPU effects: painters add fine detail only then."""
+        return False
 
     @abstractmethod
     def get_size(self) -> tuple[int, int]: ...
@@ -195,6 +221,12 @@ class Canvas(ABC):
     ) -> None: ...
 
     @abstractmethod
+    def rounded_gradient(
+        self, rect: pygame.Rect, top: theme.Color, bottom: theme.Color, radius: int = 8
+    ) -> None:
+        """An opaque rounded rect shading from ``top`` to ``bottom`` (flat in software)."""
+
+    @abstractmethod
     def drop_shadow(
         self,
         rect: RectLike,
@@ -218,6 +250,84 @@ class Canvas(ABC):
     @abstractmethod
     def vignette(self, strength: int = 70) -> None:
         """Darken the corners of the whole canvas."""
+
+    # ---- the world -----------------------------------------------------------------------
+
+    def sky(self, mood: Mood, *, horizon: float, scroll: float, time: float) -> None:
+        """Fill the canvas with the sky of ``mood``. ``horizon`` is its height on screen and
+        ``scroll`` how far the camera has travelled, px. Without effects: a gradient and a
+        plain sun."""
+        w, h = self.get_size()
+        k = max(1.0, horizon) / h
+        stops = tuple((min(1.0, p * k), c) for p, c in mood.stops)
+        self.vertical_gradient(pygame.Rect(0, 0, w, h), (*stops[:-1], (1.0, mood.horizon)))
+        sun = (mood.sun_x * w, mood.sun_y * h)
+        self.glow(sun, 180, mood.sun, 90)
+        self.circle(sun, mood.sun_size, mood.sun)
+
+    @abstractmethod
+    def gradient_strip(
+        self,
+        top: Sequence[Point],
+        bottom: Sequence[Point],
+        top_color: AnyColor,
+        bottom_color: AnyColor,
+    ) -> None:
+        """Fill between two lines with equally many points, blending from one colour at the
+        ``top`` line to another at the ``bottom``."""
+
+    @abstractmethod
+    def mesh(self, corners: np.ndarray, colors: np.ndarray) -> None:
+        """Many small triangles at once: ``corners`` (n, 3, 2) px, ``colors`` (n, 3, 4) 0-255.
+        Fine detail only a :attr:`rich` canvas draws."""
+
+    @abstractmethod
+    def peaks(
+        self,
+        ridge: Sequence[Point],
+        base: float,
+        *,
+        color: theme.Color,
+        shade: theme.Color,
+        snow: theme.Color,
+        snow_px: float,
+        offset: float,
+    ) -> None:
+        """Mountains under the line ``ridge``, folded into sunlit (``color``) and shadowed
+        (``shade``) faces, with ``snow`` higher than ``snow_px`` above ``base``. ``offset``
+        is how far the layer has scrolled. Flat without effects."""
+
+    @abstractmethod
+    def mirror(
+        self,
+        top: Sequence[Point],
+        bottom: Sequence[Point],
+        *,
+        alpha: int,
+        fade: float,
+        ripple: float,
+        time: float,
+    ) -> None:
+        """Reflect what is drawn above the line ``top`` into the band down to ``bottom``. The
+        reflection dies out over ``fade`` px and wobbles by ``ripple`` px. A GPU effect; the
+        software canvas skips it."""
+
+    @abstractmethod
+    def set_light(self, color: theme.Color = WHITE, lamps: Sequence[Lamp] = ()) -> None:
+        """The light on everything drawn from now on: daylight ``color``, plus ``lamps``
+        (the software canvas skips those). Call without arguments for plain colours."""
+
+    @contextmanager
+    def unlit(self) -> Iterator[None]:
+        """Things that shine by themselves: drawn in their own colours."""
+        light = self._light
+        self.set_light()
+        try:
+            yield
+        finally:
+            self.set_light(*light)
+
+    _light: tuple[theme.Color, tuple[Lamp, ...]] = (WHITE, ())
 
     # ---- images and text -----------------------------------------------------------------
 
@@ -272,10 +382,10 @@ class Canvas(ABC):
         :meth:`shade_sphere`. A GPU effect; the software canvas skips it."""
 
     @abstractmethod
-    def post_process(self, sun: Point) -> None:
+    def post_process(self, sun: Point, mood: Mood | None = None) -> None:
         """Finish the world drawn so far like a camera would see it: bloom around bright
-        areas, light shafts from ``sun`` and a gentle colour grade. Call it once a frame on
-        the main canvas, before the HUD. A GPU effect; the software canvas skips it."""
+        areas, light shafts from ``sun`` and a colour grade in the light of ``mood``. Call it once
+        a frame on the main canvas, before the HUD. A GPU effect; the software canvas skips it."""
 
     @abstractmethod
     def set_clip(self, rect: pygame.Rect | None) -> None: ...
@@ -313,6 +423,10 @@ def _tinted(image: pygame.Surface, tint: theme.Color) -> pygame.Surface:
     return found
 
 
+_BANDS = 10
+"""Flat steps the software canvas draws a gradient strip in."""
+
+
 class _FrozenSurface(Frozen):
     def __init__(self, owner: Canvas, image: pygame.Surface) -> None:
         super().__init__(owner)
@@ -328,6 +442,78 @@ class SurfaceCanvas(Canvas):
     def get_size(self) -> tuple[int, int]:
         return self.surface.get_size()
 
+    def set_light(self, color: theme.Color = WHITE, lamps: Sequence[Lamp] = ()) -> None:
+        self._light = (color, tuple(lamps))
+
+    def _lit(self, color: AnyColor) -> AnyColor:
+        light = self._light[0]
+        if light == WHITE:
+            return color
+        r, g, b = lit((color[0], color[1], color[2]), light)
+        return (r, g, b, color[3]) if len(color) == 4 else (r, g, b)
+
+    def gradient_strip(
+        self,
+        top: Sequence[Point],
+        bottom: Sequence[Point],
+        top_color: AnyColor,
+        bottom_color: AnyColor,
+    ) -> None:
+        a = top_color if len(top_color) == 4 else (*top_color, 255)
+        b = bottom_color if len(bottom_color) == 4 else (*bottom_color, 255)
+
+        def at(t: float) -> list[Point]:
+            return [
+                (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
+                for p, q in zip(top, bottom, strict=True)
+            ]
+
+        xs = [p[0] for p in (*top, *bottom)]
+        ys = [p[1] for p in (*top, *bottom)]
+        box = pygame.Rect(math.floor(min(xs)), math.floor(min(ys)), 0, 0)
+        box.size = math.ceil(max(xs)) - box.x + 1, math.ceil(max(ys)) - box.y + 1
+        box = box.clip(self.surface.get_rect())
+        if box.width <= 0 or box.height <= 0:
+            return
+        # the bands replace each other on a layer of their own, so no seams build up
+        layer = pygame.Surface(box.size, pygame.SRCALPHA)
+        for i in range(_BANDS):
+            t = (i + 0.5) / _BANDS
+            tone = self._lit(theme.lerp_color(a[:3], b[:3], t))
+            color = (tone[0], tone[1], tone[2], round(a[3] + (b[3] - a[3]) * t))
+            band = [*at(i / _BANDS), *reversed(at((i + 1) / _BANDS))]
+            pygame.draw.polygon(layer, color, [(x - box.x, y - box.y) for x, y in band])
+        self.surface.blit(layer, box.topleft)
+
+    def mesh(self, corners: np.ndarray, colors: np.ndarray) -> None:
+        """Too many triangles to draw in software."""
+
+    def mirror(
+        self,
+        top: Sequence[Point],
+        bottom: Sequence[Point],
+        *,
+        alpha: int,
+        fade: float,
+        ripple: float,
+        time: float,
+    ) -> None:
+        """No reflections in software."""
+
+    def peaks(
+        self,
+        ridge: Sequence[Point],
+        base: float,
+        *,
+        color: theme.Color,
+        shade: theme.Color,
+        snow: theme.Color,
+        snow_px: float,
+        offset: float,
+    ) -> None:
+        bottom = self.get_height() + 2
+        self.polygon([(ridge[0][0], bottom), *ridge, (ridge[-1][0], bottom)], color)
+
     def circle(
         self,
         center: Point,
@@ -337,15 +523,17 @@ class SurfaceCanvas(Canvas):
         outline: AnyColor | None = None,
         outline_width: int = 1,
     ) -> None:
+        color = self._lit(color)
+        outline = self._lit(outline) if outline is not None else None
         prims.circle(
             self.surface, center, radius, color, outline=outline, outline_width=outline_width
         )
 
     def ring(self, center: Point, radius: float, color: AnyColor) -> None:
-        prims.ring(self.surface, center, radius, color)
+        prims.ring(self.surface, center, radius, self._lit(color))
 
     def polygon(self, points: Sequence[Point], color: AnyColor) -> None:
-        prims.polygon(self.surface, points, color)
+        prims.polygon(self.surface, points, self._lit(color))
 
     def pattern(
         self,
@@ -356,24 +544,24 @@ class SurfaceCanvas(Canvas):
         origin: Point,
         tile: float,
     ) -> None:
-        prims.polygon(self.surface, points, color)
+        prims.polygon(self.surface, points, self._lit(color))
 
     def line(
         self, a: Point, b: Point, width: float, color: AnyColor, *, round_caps: bool = True
     ) -> None:
-        prims.line(self.surface, a, b, width, color, round_caps=round_caps)
+        prims.line(self.surface, a, b, width, self._lit(color), round_caps=round_caps)
 
     def polyline(self, points: Sequence[Point], width: float, color: AnyColor) -> None:
-        prims.polyline(self.surface, points, width, color)
+        prims.polyline(self.surface, points, width, self._lit(color))
 
     def hairline(self, a: Point, b: Point, color: AnyColor, width: int = 1) -> None:
-        pygame.draw.line(self.surface, color, a, b, width)
+        pygame.draw.line(self.surface, self._lit(color), a, b, width)
 
     def ellipse(self, rect: RectLike, color: AnyColor) -> None:
-        pygame.draw.ellipse(self.surface, color, as_rect(rect))
+        pygame.draw.ellipse(self.surface, self._lit(color), as_rect(rect))
 
     def fill_rect(self, rect: RectLike, color: AnyColor) -> None:
-        rect = as_rect(rect)
+        rect, color = as_rect(rect), self._lit(color)
         if len(color) == 4 and color[3] < 255:
             layer = pygame.Surface(rect.size, pygame.SRCALPHA)
             layer.fill(color)
@@ -384,7 +572,13 @@ class SurfaceCanvas(Canvas):
     def rect_outline(
         self, rect: RectLike, color: AnyColor, width: int = 1, radius: int = 0
     ) -> None:
-        pygame.draw.rect(self.surface, color, as_rect(rect), width, border_radius=radius)
+        box, color = as_rect(rect), self._lit(color)
+        if len(color) == 4 and color[3] < 255:
+            layer = pygame.Surface(box.size, pygame.SRCALPHA)
+            pygame.draw.rect(layer, color, layer.get_rect(), width, border_radius=radius)
+            self.surface.blit(layer, box.topleft)
+        else:
+            pygame.draw.rect(self.surface, color, box, width, border_radius=radius)
 
     def rounded_rect(
         self,
@@ -395,9 +589,16 @@ class SurfaceCanvas(Canvas):
         border: AnyColor | None = None,
         border_width: int = 1,
     ) -> None:
+        fill = self._lit(fill)
+        border = self._lit(border) if border is not None else None
         prims.rounded_rect(
             self.surface, as_rect(rect), fill, radius, border=border, border_width=border_width
         )
+
+    def rounded_gradient(
+        self, rect: pygame.Rect, top: theme.Color, bottom: theme.Color, radius: int = 8
+    ) -> None:
+        self.rounded_rect(rect, (*theme.lerp_color(top, bottom, 0.5), 255), radius)
 
     def drop_shadow(
         self,
@@ -418,7 +619,8 @@ class SurfaceCanvas(Canvas):
         self.surface.blit(prims.vertical_gradient(rect.size, stops), rect.topleft)
 
     def glow(self, center: Point, radius: int, color: theme.Color, alpha: int) -> None:
-        image = prims.radial_glow(radius, color, alpha)
+        r, g, b = lit(color, self._light[0])
+        image = prims.radial_glow(radius, (r, g, b), alpha)
         self.surface.blit(image, image.get_rect(center=(round(center[0]), round(center[1]))))
 
     def vignette(self, strength: int = 70) -> None:
@@ -434,6 +636,8 @@ class SurfaceCanvas(Canvas):
         alpha: int | None = None,
         tint: theme.Color | None = None,
     ) -> None:
+        if self._light[0] != WHITE:
+            tint = lit(tint or WHITE, self._light[0])
         if tint is not None:
             image = _tinted(image, tint)
         if size is not None and (round(size[0]), round(size[1])) != image.get_size():
@@ -476,7 +680,7 @@ class SurfaceCanvas(Canvas):
     ) -> None:
         """Software parts keep their painted highlights only."""
 
-    def post_process(self, sun: Point) -> None:
+    def post_process(self, sun: Point, mood: Mood | None = None) -> None:
         """Software frames are left as drawn."""
 
     def set_clip(self, rect: pygame.Rect | None) -> None:

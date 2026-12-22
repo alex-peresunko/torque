@@ -24,18 +24,30 @@ import moderngl
 import numpy as np
 import pygame
 
-from torque.game.render import prims, textures
-from torque.game.render.canvas import Anchor, AnyColor, Canvas, Frozen, Point, RectLike, anchored
+from torque.game.render import textures
+from torque.game.render.canvas import (
+    MAX_LAMPS,
+    WHITE,
+    Anchor,
+    AnyColor,
+    Canvas,
+    Frozen,
+    Lamp,
+    Point,
+    RectLike,
+    anchored,
+)
 from torque.game.render.gl.geometry import is_convex, triangle_indices
 from torque.game.render.gl.post import PostProcess
+from torque.game.render.gl.sky import SkyPainter
 from torque.game.render.gl.textures import Region, TextureStore
+from torque.game.render.moods import Mood
 from torque.game.ui import theme
 
 SAMPLES = 4
 _FLOATS = 14  # pos 2, uv 2, colour 4, local 2, shape 4
-(_PLAIN, _DISC, _SEGMENT, _ELLIPSE, _RBOX, _RBORDER, _GLOW, _VIGNETTE, _DETAIL, _SPHERE, _TUBE) = (
-    range(11)
-)
+(_PLAIN, _DISC, _SEGMENT, _ELLIPSE, _RBOX, _RBORDER, _GLOW, _VIGNETTE, _DETAIL, _SPHERE, _TUBE,
+ _MIRROR, _PEAK, _SHADOW) = range(14)  # fmt: skip
 
 _VERTEX = """
 #version 330
@@ -49,7 +61,9 @@ out vec2 v_uv;
 out vec4 v_color;
 out vec2 v_local;
 flat out vec4 v_shape;
+out vec2 v_pos;
 void main() {
+    v_pos = in_pos;
     vec2 p = (in_pos - u_view.xy) / u_view.zw;
     gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
     v_uv = in_uv;
@@ -67,7 +81,38 @@ in vec2 v_uv;
 in vec4 v_color;
 in vec2 v_local;
 flat in vec4 v_shape;
+in vec2 v_pos;
 out vec4 f_color;
+
+const int MAX_LAMPS = 12;
+uniform vec3 u_light;                  // daylight on everything drawn
+uniform int u_lamps;
+uniform vec4 u_lamp_at[MAX_LAMPS];     // x, y, radius, cosine of the beam's half-angle
+uniform vec4 u_lamp_color[MAX_LAMPS];  // r, g, b, beam direction
+uniform vec4 u_view;
+uniform vec3 u_peak_shade;
+uniform vec4 u_peak_snow;              // r, g, b, height of the snow line above the base
+
+vec3 light_here() {
+    vec3 sum = u_light;
+    for (int i = 0; i < u_lamps; i++) {
+        vec2 d = v_pos - u_lamp_at[i].xy;
+        float r = length(d);
+        float fall = max(0.0, 1.0 - r / u_lamp_at[i].z);
+        if (fall <= 0.0) continue;
+        float beam = 1.0;
+        if (u_lamp_at[i].w > -0.99) {
+            float a = u_lamp_color[i].w;
+            float c = dot(d / max(r, 1e-3), vec2(cos(a), sin(a)));
+            float edge = u_lamp_at[i].w;
+            beam = smoothstep(edge, mix(edge, 1.0, 0.7), c);
+        }
+        sum += u_lamp_color[i].rgb * fall * fall * beam;
+    }
+    // bright lamps saturate softly instead of burning everything white
+    float peak = max(sum.r, max(sum.g, sum.b));
+    return sum / (1.0 + max(0.0, peak - 1.0) * 0.65);
+}
 
 float cover(float d) {
     return clamp(0.5 - d / max(fwidth(d), 1e-5), 0.0, 1.0);
@@ -91,7 +136,7 @@ float round_box(vec2 p, vec2 half_size, float r) {
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
-void main() {
+void paint() {
     int mode = int(v_shape.x + 0.5);
     float a = 1.0;
     vec4 tex = vec4(1.0);
@@ -154,8 +199,49 @@ void main() {
         vec3 lit = min(v_color.rgb * detail * 2.0, vec3(1.0));
         f_color = vec4(lit * v_color.a, v_color.a);
         return;
+    } else if (mode == 13) {  // soft shadow of a rounded box; uv.x: blur
+        float d = round_box(v_local, v_shape.yz, v_shape.w);
+        float t = clamp(0.5 - d / (2.0 * v_uv.x), 0.0, 1.0);
+        a = t * t * (3.0 - 2.0 * t);
+    } else if (mode == 11) {  // the frame above a waterline, upside down
+        // local: the waterline here, fade length; shape: time, ripple
+        float depth = v_pos.y - v_local.x;
+        float t = v_shape.y;
+        float wob = sin(depth * 0.42 - t * 3.1 + sin(v_pos.x * 0.021 + t) * 1.7)
+                  + 0.6 * sin(depth * 0.17 + v_pos.x * 0.035 + t * 1.9);
+        vec2 at = vec2(v_pos.x + wob * v_shape.z * min(1.0, depth * 0.08),
+                       v_local.x - depth * 1.1 - 1.0);
+        vec2 uv = vec2(at.x, u_view.w - at.y) / u_view.zw;
+        float keep = exp(-depth / v_local.y) * smoothstep(0.0, 0.06, at.y / u_view.w);
+        a = v_color.a * keep;
+        f_color = vec4(texture(u_tex, uv).rgb * v_color.rgb * a, a);
+        return;
+    } else if (mode == 12) {  // a mountain face; uv: rock folds, local: depth, height
+        vec2 e = vec2(0.0105, -0.012);
+        float layer = v_shape.y;
+        float here = texture(u_patterns, vec3(v_uv, layer)).r;
+        float up = texture(u_patterns, vec3(v_uv + e, layer)).r;
+        float fine = texture(u_patterns, vec3(v_uv * 2.7 + 0.3, layer)).r
+                   - texture(u_patterns, vec3(v_uv * 2.7 + 0.3 + e, layer)).r;
+        float crest = exp(-v_local.x / 70.0);
+        float relief = (here - up) * 4.0 + fine * 0.5 + (v_color.a - 0.5) * (0.35 + 1.5 * crest);
+        float light = smoothstep(-0.3, 0.3, relief);
+        vec3 col = mix(u_peak_shade, v_color.rgb, light);
+        float line = u_peak_snow.a + (here - 0.5) * 95.0 + (fine * 60.0);
+        float snow = smoothstep(line - 3.0, line + 3.0, v_local.y);
+        vec3 white = mix(mix(u_peak_shade, u_peak_snow.rgb, 0.5), u_peak_snow.rgb, light);
+        col = mix(col, white, snow);
+        // the ridge itself catches the light
+        col += v_color.rgb * 0.16 * exp(-v_local.x * 0.35) * light;
+        f_color = vec4(min(col, 1.0), 1.0);
+        return;
     }
     f_color = tex * vec4(v_color.rgb * v_color.a, v_color.a) * a;
+}
+
+void main() {
+    paint();
+    f_color.rgb = min(f_color.rgb * light_here(), vec3(1.0));
 }
 """
 
@@ -196,6 +282,22 @@ void main() {
     f_color = c;
 }
 """
+
+
+_PEAK_TILE_PX = 430.0
+_STRIP_LOWER = np.array([2, 4, 5])
+"""Which of a strip quad's six corners lie on the lower line."""
+
+
+def _strip(top: np.ndarray, bottom: np.ndarray) -> np.ndarray:
+    """Vertices of the quads between two lines, positions filled in: each quad is the
+    triangles top-left, top-right, bottom-right and top-left, bottom-right, bottom-left."""
+    block = np.zeros((len(top) - 1, 6, _FLOATS), dtype=np.float32)
+    block[:, 0, 0:2] = block[:, 3, 0:2] = top[:-1]
+    block[:, 1, 0:2] = top[1:]
+    block[:, 2, 0:2] = block[:, 4, 0:2] = bottom[1:]
+    block[:, 5, 0:2] = bottom[:-1]
+    return block.reshape(-1, _FLOATS)
 
 
 def _rgba(color: AnyColor) -> tuple[float, float, float, float]:
@@ -252,6 +354,7 @@ class GLCanvas(Canvas):
         self.program["u_tex"] = 0
         self.program["u_patterns"] = 1
         self.post = PostProcess(ctx, quad)
+        self.sky_painter = SkyPainter(ctx, quad) if effects else None
         self.store = TextureStore(ctx, before_reset=self._flush)
         self._data = array("f")
         self._texture: moderngl.Texture = self.store.atlas.texture
@@ -260,6 +363,7 @@ class GLCanvas(Canvas):
         self._size = size
         self._scale = scale
         self.main = self._new_target(size)
+        self.set_light()
         if effects:
             # build and upload every detail texture now, not when a zone first needs one
             for make in textures.ALL:
@@ -272,6 +376,8 @@ class GLCanvas(Canvas):
             return
         self.main.release()
         self.post.release()
+        if self.sky_painter is not None:
+            self.sky_painter.release()
         for targets in self._pool.values():
             for t in targets:
                 t.release()
@@ -286,6 +392,7 @@ class GLCanvas(Canvas):
         self.ctx.enable_only(moderngl.BLEND)
         self.ctx.blend_func = (moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA)
         self.main.msaa.clear(0.0, 0.0, 0.0, 1.0)
+        self.set_light()
 
     def shade_sphere(
         self, center: Point, radius: float, *, gloss: float = 0.5, strength: float = 1.0
@@ -316,14 +423,151 @@ class GLCanvas(Canvas):
         params = (round(gloss * 255), round(strength * 255), 0, 255)
         self._segment(a, b, width, params, round_caps=round_caps, mode=_TUBE)
 
-    def post_process(self, sun: Point) -> None:
+    @property
+    def rich(self) -> bool:
+        return self.effects
+
+    def set_light(self, color: theme.Color = WHITE, lamps: Sequence[Lamp] = ()) -> None:
+        used: tuple[Lamp, ...] = tuple(lamps[:MAX_LAMPS]) if self.effects else ()
+        light = (color, used)
+        if light == self._light and self._light_set:
+            return
+        self._flush()
+        self._light, self._light_set = light, True
+        self.program["u_light"] = (color[0] / 255, color[1] / 255, color[2] / 255)
+        self.program["u_lamps"] = len(light[1])
+        if not light[1]:
+            return
+        at = np.zeros((MAX_LAMPS, 4), dtype="f4")
+        tone = np.zeros((MAX_LAMPS, 4), dtype="f4")
+        for i, lamp in enumerate(light[1]):
+            at[i] = (*lamp.pos, lamp.radius, math.cos(lamp.spread))
+            r, g, b = (c / 255 * lamp.power for c in lamp.color)
+            tone[i] = (r, g, b, lamp.direction)
+        self.program["u_lamp_at"].write(at.tobytes())  # type: ignore[union-attr]
+        self.program["u_lamp_color"].write(tone.tobytes())  # type: ignore[union-attr]
+
+    _light_set = False
+
+    def sky(self, mood: Mood, *, horizon: float, scroll: float, time: float) -> None:
+        target = self._stack[-1]
+        if self.sky_painter is None or (target.clip is not None and len(self._stack) > 1):
+            super().sky(mood, horizon=horizon, scroll=scroll, time=time)
+            return
+        self._flush()
+        self.sky_painter.paint(
+            target.msaa, target.size, mood, horizon=horizon, scroll=scroll, time=time
+        )
+        self._bind(target)
+
+    def gradient_strip(
+        self,
+        top: Sequence[Point],
+        bottom: Sequence[Point],
+        top_color: AnyColor,
+        bottom_color: AnyColor,
+    ) -> None:
+        if len(top) < 2:
+            return
+        self._use_texture(self.store.atlas.texture)
+        a, b = np.asarray(top, dtype=np.float32), np.asarray(bottom, dtype=np.float32)
+        block = _strip(a, b)
+        block[:, 2:4] = self.store.white
+        lower = _STRIP_LOWER
+        block = block.reshape(-1, 6, _FLOATS)
+        block[:, :, 4:8] = _rgba(top_color)
+        block[:, lower, 4:8] = _rgba(bottom_color)
+        self._data.frombytes(block.tobytes())
+
+    def mesh(self, corners: np.ndarray, colors: np.ndarray) -> None:
+        if not self.effects or len(corners) == 0:
+            return
+        self._use_texture(self.store.atlas.texture)
+        block = np.zeros((len(corners) * 3, _FLOATS), dtype=np.float32)
+        block[:, 0:2] = corners.reshape(-1, 2)
+        block[:, 2:4] = self.store.white
+        block[:, 4:8] = colors.reshape(-1, 4) / 255.0
+        self._data.frombytes(block.tobytes())
+
+    def peaks(
+        self,
+        ridge: Sequence[Point],
+        base: float,
+        *,
+        color: theme.Color,
+        shade: theme.Color,
+        snow: theme.Color,
+        snow_px: float,
+        offset: float,
+    ) -> None:
+        bottom = self.get_height() + 2.0
+        if not self.effects:
+            self.polygon([(ridge[0][0], bottom), *ridge, (ridge[-1][0], bottom)], color)
+            return
+        self._flush()
+        self.program["u_peak_shade"] = _rgba(shade)[:3]
+        self.program["u_peak_snow"] = (*_rgba(snow)[:3], snow_px)
+        top = np.asarray(ridge, dtype=np.float32)
+        floor = np.column_stack((top[:, 0], np.full(len(top), bottom, dtype=np.float32)))
+        block = _strip(top, floor)
+        ridge_y = np.interp(block[:, 0], top[:, 0], top[:, 1])
+        depth = block[:, 1] - ridge_y
+        # folds run down from the ridge, so they are laid out from it
+        tile = _PEAK_TILE_PX
+        slope = np.gradient(top[:, 1], top[:, 0])
+        slope = np.convolve(np.pad(slope, 2, mode="edge"), np.full(5, 1 / 5), mode="valid")
+        facing = np.interp(block[:, 0], top[:, 0], slope)
+        # ... and lean outward from each peak, along its flanks
+        broad = np.convolve(np.pad(slope, 20, mode="edge"), np.full(41, 1 / 41), mode="valid")
+        lean = np.clip(np.interp(block[:, 0], top[:, 0], broad) * 0.7, -0.45, 0.45) * depth
+        block[:, 2] = (block[:, 0] + offset % (tile * 64) - lean) / tile
+        block[:, 3] = depth / tile * 0.8
+        block[:, 4:7] = _rgba(color)[:3]
+        block[:, 7] = np.clip(0.5 + facing * 0.55, 0.0, 1.0)
+        block[:, 8] = depth
+        block[:, 9] = base - block[:, 1]
+        block[:, 10] = _PEAK
+        block[:, 11] = self.store.pattern(textures.ridges())
+        self._data.frombytes(block.tobytes())
+        self._flush()
+
+    def mirror(
+        self,
+        top: Sequence[Point],
+        bottom: Sequence[Point],
+        *,
+        alpha: int,
+        fade: float,
+        ripple: float,
+        time: float,
+    ) -> None:
+        if not self.effects or len(self._stack) != 1 or len(top) < 2:
+            return
+        self._flush()
+        main = self.main
+        main.msaa.scissor = (0, 0, *main.msaa.size)  # resolving honours the scissor box
+        self.ctx.copy_framebuffer(main.resolved, main.msaa)
+        self._bind(main)
+        self._use_texture(main.texture)
+        a, b = np.asarray(top, dtype=np.float32), np.asarray(bottom, dtype=np.float32)
+        block = _strip(a, b)
+        block[:, 4:8] = (1.0, 1.0, 1.0, alpha / 255)
+        block[:, 8] = np.interp(block[:, 0], a[:, 0], a[:, 1])
+        block[:, 9] = fade
+        block[:, 10] = _MIRROR
+        block[:, 11] = time % 1000.0
+        block[:, 12] = ripple
+        self._data.frombytes(block.tobytes())
+        self._flush()
+
+    def post_process(self, sun: Point, mood: Mood | None = None) -> None:
         if not self.effects or len(self._stack) != 1:
             return  # only the whole frame is finished, never a group
         self._flush()
         main = self.main
         self.ctx.copy_framebuffer(main.resolved, main.msaa)
         w, h = main.size
-        self.post.apply(main.texture, main.msaa, (sun[0] / w, 1.0 - sun[1] / h))
+        self.post.apply(main.texture, main.msaa, (sun[0] / w, 1.0 - sun[1] / h), mood)
         self._bind(main)
 
     def present_to_screen(self, screen: moderngl.Framebuffer, size: tuple[int, int]) -> None:
@@ -520,6 +764,18 @@ class GLCanvas(Canvas):
         self._round_box(inner, fill, max(0, radius - border_width))
         self._round_box(rect, border, radius, border=border_width)
 
+    def rounded_gradient(
+        self, rect: pygame.Rect, top: theme.Color, bottom: theme.Color, radius: int = 8
+    ) -> None:
+        if not self.effects:
+            self._round_box(rect, theme.lerp_color(top, bottom, 0.5), radius)
+            return
+        self._round_box(rect, top, radius)
+        # the quad just added: corners 0, 1, 3 are its top, 2, 4, 5 its bottom
+        for corner in (2, 4, 5):
+            at = len(self._data) - (6 - corner) * _FLOATS + 4
+            self._data[at : at + 4] = array("f", _rgba(bottom))
+
     def drop_shadow(
         self,
         rect: RectLike,
@@ -529,8 +785,16 @@ class GLCanvas(Canvas):
         offset: tuple[int, int] = (0, 4),
         alpha: int = 110,
     ) -> None:
-        image = prims.shadow_surface(rect.size, radius, blur, alpha)
-        self.image(image, (rect.x - blur + offset[0], rect.y - blur + offset[1]))
+        hw, hh = rect.width / 2, rect.height / 2
+        cx, cy = rect.x + hw + offset[0], rect.y + hh + offset[1]
+        mx, my = hw + blur, hh + blur
+        self._sdf_quad(
+            (cx - mx, cy - my, cx + mx, cy + my),
+            (-mx, -my, mx, my),
+            (0, 0, 0, alpha),
+            (float(_SHADOW), hw, hh, min(float(radius), hw, hh)),
+            uv=(float(blur), 0.0),
+        )
 
     def vertical_gradient(
         self, rect: pygame.Rect, stops: tuple[tuple[float, theme.Color], ...]

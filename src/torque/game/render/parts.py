@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Callable
 
 import pygame
 
@@ -375,46 +376,38 @@ def paint_load(
 
 
 def paint_core(canvas: Canvas, center: Point, radius_px: float, angle: float) -> None:
-    """The driver's helmet: a racing stripe and visor that turn with it, lit from the sun."""
+    """The driver: a racing helmet that turns with the vehicle, visor to the front."""
     r = max(5.0, radius_px)
-    cx, cy = center
-    canvas.circle(
-        center,
-        r,
-        theme.CORE_DARK,
-        outline=theme.shade(theme.CORE_DARK, 0.6),
-        outline_width=max(2, round(r * 0.12)),
-    )
-    # sunlit upper right: the shell is lighter away from the shaded lower left
-    canvas.circle((cx + r * 0.08, cy - r * 0.08), r * 0.8, theme.CORE)
-    canvas.line(
-        prims.rotated(center, (-r * 0.15, -r * 0.86), angle),
-        prims.rotated(center, (-r * 0.15, r * 0.86), angle),
-        max(2.0, r * 0.2),
-        theme.ROCKET_NOSE,
-        round_caps=False,
-    )
-    visor_c = prims.rotated(center, (r * 0.38, -r * 0.06), angle)
-    canvas.circle(visor_c, r * 0.5, theme.shade(theme.VISOR, 0.6))
-    canvas.circle(visor_c, r * 0.42, theme.VISOR)
+
+    def at(x: float, y: float) -> Point:
+        """Helmet coordinates (x forward, y up, radius 1) on screen."""
+        return prims.rotated(center, (x * r, -y * r), angle)
+
+    def arc(radius: float, start: float, end: float, steps: int = 9) -> list[Point]:
+        spots = (math.radians(start + (end - start) * k / steps) for k in range(steps + 1))
+        return [at(math.cos(a) * radius, math.sin(a) * radius) for a in spots]
+
+    canvas.circle(center, r, theme.shade(theme.CORE_DARK, 0.5))
+    shell = r * 0.92
+    canvas.circle(center, shell, theme.CORE)
+    # a pale chin guard and a twin stripe over the crown
+    canvas.polygon([*arc(0.92, -20, -105), at(-0.1, -0.34), at(0.42, -0.3)], theme.HELMET_TRIM)
+    canvas.polygon([*arc(0.92, 78, 122), *arc(0.74, 122, 78)], theme.HELMET_TRIM)
+    canvas.polygon([*arc(0.68, 74, 126), *arc(0.6, 126, 74)], theme.HELMET_TRIM)
+    # the visor: a dark frame, tinted glass and the sky across it
+    frame = [*arc(0.98, 38, -20), at(0.2, -0.34), at(-0.12, -0.16), at(-0.1, 0.3), at(0.2, 0.52)]
+    canvas.polygon(frame, theme.shade(theme.VISOR, 0.45))
+    glass = [*arc(0.93, 31, -13), at(0.24, -0.23), at(0.0, -0.1), at(0.02, 0.24), at(0.26, 0.4)]
+    canvas.polygon(glass, theme.VISOR)
     if r >= 8:
-        glint = [
-            prims.rotated(visor_c, (math.cos(t) * r * 0.3, -math.sin(t) * r * 0.3), 0.0)
-            for t in (math.radians(d) for d in range(30, 101, 10))
-        ]
-        canvas.polyline(glint, max(1.5, r * 0.09), theme.VISOR_SHINE)
-    canvas.circle(
-        (visor_c[0] + r * 0.06, visor_c[1] + r * 0.12),
-        max(1.0, r * 0.07),
-        (*theme.VISOR_SHINE, 160),
-    )
-    if r >= 8:
-        rim = [
-            (cx + math.cos(t) * r * 0.82, cy - math.sin(t) * r * 0.82)
-            for t in (math.radians(d) for d in range(35, 80, 9))
-        ]
-        canvas.polyline(rim, max(1.5, r * 0.08), theme.shade(theme.CORE, 1.35))
-    canvas.shade_sphere(center, r, gloss=0.9, strength=0.85)
+        canvas.polygon(
+            [at(0.12, 0.27), at(0.32, 0.36), at(0.84, 0.38), at(0.9, 0.22), at(0.4, 0.16)],
+            theme.VISOR_SHINE,
+        )
+        canvas.line(at(0.36, -0.12), at(0.72, -0.08), max(1.0, r * 0.07), (*theme.VISOR_SHINE, 110))
+        canvas.circle(at(-0.36, 0.02), r * 0.13, theme.shade(theme.CORE_DARK, 0.6))
+        canvas.circle(at(-0.36, 0.02), r * 0.07, theme.HELMET_TRIM)
+    canvas.shade_sphere(center, r, gloss=0.9, strength=0.8)
 
 
 def _sag_points(a: Point, b: Point, rest_px: float) -> list[Point]:
@@ -647,6 +640,45 @@ def paint_skid(
         canvas.line(p0, p1, max(1.5, inner * 0.22), theme.SKID_STRIPE, round_caps=False)
 
 
+def _paint_flame(
+    canvas: Canvas,
+    at: Callable[[float, float], Point],
+    *,
+    tail: float,
+    size: float,
+    half_w: float,
+    flicker: float,
+) -> None:
+    """Rocket exhaust: a soft orange plume around a bright core with shock diamonds."""
+    reach = size * (2.3 + 0.8 * flicker)
+    with canvas.unlit():
+        for t, spread, alpha in ((0.15, 1.5, 120), (0.45, 1.25, 90), (0.8, 0.95, 60)):
+            canvas.glow(
+                at(tail - reach * t, 0.0),
+                max(4, round(size * spread / 4) * 4),
+                theme.FLAME_OUTER,
+                alpha,
+            )
+        for width, length, tone in (
+            (0.95, 1.0, (*theme.FLAME_OUTER, 215)),
+            (0.66, 0.74, (255, 186, 84, 235)),
+            (0.38, 0.5, (*theme.FLAME_INNER, 255)),
+        ):
+            w, far = half_w * width, tail - reach * length
+            belly = tail - reach * length * 0.3
+            canvas.polygon(
+                [at(tail, w * 0.75), at(belly, w), at((belly + far) / 2, w * 0.55), at(far, 0.0),
+                 at((belly + far) / 2, -w * 0.55), at(belly, -w), at(tail, -w * 0.75)],
+                tone,
+            )  # fmt: skip
+        for k in range(3):
+            canvas.circle(
+                at(tail - reach * (0.1 + 0.13 * k), 0.0),
+                half_w * (0.26 - 0.05 * k),
+                (255, 255, 244),
+            )
+
+
 def paint_thruster(
     canvas: Canvas,
     a: Point,
@@ -686,15 +718,7 @@ def paint_thruster(
             fin,
         )
     if firing:
-        reach = size * (1.5 + 0.5 * flicker)
-        canvas.polygon(
-            [at(tail, half_w * 0.75), at(tail - reach, 0.0), at(tail, -half_w * 0.75)],
-            theme.FLAME_OUTER,
-        )
-        canvas.polygon(
-            [at(tail, half_w * 0.4), at(tail - reach * 0.6, 0.0), at(tail, -half_w * 0.4)],
-            theme.FLAME_INNER,
-        )
+        _paint_flame(canvas, at, tail=tail, size=size, half_w=half_w, flicker=flicker)
     nozzle = [
         at(tail + size * 0.3, half_w * 0.5),
         at(tail, half_w * 0.8),

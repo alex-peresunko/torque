@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import pygame
 
 from torque.game.keymap import Action, Keymap
+from torque.game.render import prims
 from torque.game.render.canvas import Canvas, Frozen
 from torque.game.render.ground import ground_palette
 from torque.game.ui import theme
@@ -18,8 +19,10 @@ from torque.game.ui.widgets import (
     draw_meter,
     draw_panel,
     draw_pill,
+    draw_spaced,
     draw_text,
     key_hints_width,
+    spaced_width,
 )
 from torque.physics.session import EndReason, RunResult, RunSession, ThrottleMode
 from torque.physics.terrain import Zone
@@ -452,29 +455,45 @@ def draw_zone_banner(
     wind: WindLevel = WindLevel.CALM,
 ) -> None:
     """Big zone title that fades in and out when a new zone starts."""
-    duration = 2.6
+    duration = 3.4
     if age_s >= duration:
         return
-    fade = min(1.0, age_s / 0.3, (duration - age_s) / 0.6)
-    alpha = round(255 * max(0.0, fade))
-    palette = ground_palette(zone.kind)
-    sub_text = "Take a breather" if zone.level == 0 else f"Zone level {zone.level}"
+    fade = max(0.0, min(1.0, age_s / 0.45, (duration - age_s) / 0.8))
+    accent = ground_palette(zone.kind).cap_light
+    sub = "Take a breather" if zone.level == 0 else f"Zone {zone.level}"
     if wind is not WindLevel.CALM:
-        sub_text += f"  ·  {wind.display_name}"
-    title_w, title_h = fonts.huge.size(zone.display_name)
-    sub_w, sub_h = fonts.bold.size(sub_text)
-    card = pygame.Rect(0, 0, max(title_w, sub_w) + 80, title_h + sub_h + 34)
-    card.center = (canvas.get_width() // 2, round(canvas.get_height() * 0.3))
-    with canvas.group(alpha, card) as layer:
-        local = pygame.Rect((0, 0), card.size)
-        layer.rounded_rect(local, (*theme.PANEL, 200), 14)
-        bar = pygame.Rect(0, 0, 56, 5)
-        bar.midtop = (local.centerx, 10)
-        layer.rounded_rect(bar, (*palette.cap, 255), 2)
-        layer.text(fonts.huge, zone.display_name, (local.centerx, 16), theme.TEXT, anchor="midtop")
-        layer.text(
-            fonts.bold, sub_text, (local.centerx, 16 + title_h), palette.cap_light, anchor="midtop"
-        )
+        sub += f"  \u00b7  {wind.display_name}"
+    title = zone.display_name.upper()
+    # the letters settle into place, like the title of a film
+    gap = 5.0 + 9.0 * (1.0 - min(1.0, age_s / 1.4)) ** 3
+    title_w = spaced_width(fonts.poster, title, 14.0)
+    title_h = fonts.poster.get_height()
+    card = pygame.Rect(0, 0, round(max(title_w, 420)) + 80, title_h + 56)
+    card.center = (canvas.get_width() // 2, round(canvas.get_height() * 0.27))
+    mid = card.width / 2
+    # a soft patch of dusk keeps the letters clear of bright clouds
+    dusk = prims.radial_glow(96, (8, 12, 34), 210)
+    canvas.image(
+        dusk,
+        (card.centerx, card.y + title_h * 0.62),
+        anchor="center",
+        size=(title_w * 1.5, title_h * 3.0),
+        alpha=round(255 * fade),
+    )
+    for offset, tone, alpha in ((3, (10, 12, 26), 120), (0, theme.TEXT, 255)):
+        with canvas.group(round(alpha * fade), card) as layer:
+            draw_spaced(layer, fonts.poster, title, (mid, 4 + offset), color=tone, gap=gap)
+            if not offset:
+                continue
+            draw_spaced(layer, fonts.bold, sub.upper(), (mid, title_h + 15), color=tone, gap=3.0)
+    with canvas.group(round(255 * fade), card) as layer:
+        sub_w = spaced_width(fonts.bold, sub.upper(), 3.0)
+        draw_spaced(layer, fonts.bold, sub.upper(), (mid, title_h + 14), color=theme.TEXT, gap=3.0)
+        y = title_h + 14 + fonts.bold.get_height() / 2
+        reach = 70.0 * min(1.0, age_s / 0.9)
+        for side in (-1, 1):
+            x = mid + side * (sub_w / 2 + 16)
+            layer.line((x, y), (x + side * reach, y), 2.0, accent)
 
 
 def results_card(surface_size: tuple[int, int]) -> pygame.Rect:

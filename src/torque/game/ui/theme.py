@@ -76,10 +76,10 @@ MEADOW_SCENERY = Scenery(
     mountain=(150, 172, 204),
     mountain_shadow=(126, 148, 184),
     snow=(244, 248, 252),
-    hill_far=(146, 182, 190),
-    hill_mid=(110, 160, 140),
-    hill_near=(84, 140, 100),
-    foliage=(70, 130, 82),
+    hill_far=(126, 178, 150),
+    hill_mid=(108, 170, 100),
+    hill_near=(92, 160, 72),
+    foliage=(66, 136, 62),
     trunk=(92, 70, 58),
     flora=Flora.BROADLEAF,
     mesa=0.0,
@@ -89,10 +89,10 @@ HILLS_SCENERY = Scenery(
     mountain=(146, 166, 200),
     mountain_shadow=(120, 140, 178),
     snow=(244, 248, 252),
-    hill_far=(140, 176, 178),
-    hill_mid=(104, 150, 122),
-    hill_near=(80, 128, 88),
-    foliage=(56, 112, 76),
+    hill_far=(104, 166, 138),
+    hill_mid=(82, 150, 88),
+    hill_near=(68, 136, 62),
+    foliage=(40, 106, 66),
     trunk=(86, 66, 54),
     flora=Flora.PINES,
     mesa=0.0,
@@ -102,10 +102,10 @@ ROCKS_SCENERY = Scenery(
     mountain=(138, 150, 178),
     mountain_shadow=(112, 122, 154),
     snow=(246, 248, 252),
-    hill_far=(156, 168, 182),
-    hill_mid=(126, 138, 146),
-    hill_near=(102, 112, 116),
-    foliage=(70, 104, 88),
+    hill_far=(116, 132, 142),
+    hill_mid=(98, 112, 112),
+    hill_near=(82, 94, 88),
+    foliage=(48, 84, 74),
     trunk=(80, 66, 58),
     flora=Flora.PINES,
     mesa=0.15,
@@ -128,10 +128,10 @@ RIVER_SCENERY = Scenery(
     mountain=(142, 170, 206),
     mountain_shadow=(118, 146, 186),
     snow=(244, 248, 252),
-    hill_far=(136, 182, 186),
-    hill_mid=(96, 158, 128),
-    hill_near=(70, 138, 92),
-    foliage=(52, 120, 78),
+    hill_far=(110, 150, 196),
+    hill_mid=(76, 150, 156),
+    hill_near=(66, 142, 88),
+    foliage=(48, 124, 82),
     trunk=(88, 68, 56),
     flora=Flora.BROADLEAF,
     mesa=0.0,
@@ -141,10 +141,10 @@ ICE_SCENERY = Scenery(
     mountain=(176, 196, 226),
     mountain_shadow=(146, 168, 204),
     snow=(250, 252, 255),
-    hill_far=(196, 214, 228),
-    hill_mid=(170, 194, 210),
-    hill_near=(146, 172, 190),
-    foliage=(60, 98, 92),
+    hill_far=(176, 204, 224),
+    hill_mid=(168, 198, 220),
+    hill_near=(186, 212, 232),
+    foliage=(46, 92, 92),
     trunk=(80, 66, 60),
     flora=Flora.PINES,
     mesa=0.0,
@@ -154,36 +154,36 @@ BOG_SCENERY = Scenery(
     mountain=(140, 156, 170),
     mountain_shadow=(118, 132, 148),
     snow=(232, 238, 240),
-    hill_far=(138, 160, 150),
-    hill_mid=(108, 134, 108),
-    hill_near=(84, 110, 80),
-    foliage=(66, 96, 62),
+    hill_far=(104, 132, 96),
+    hill_mid=(84, 114, 68),
+    hill_near=(66, 94, 50),
+    foliage=(78, 104, 54),
     trunk=(76, 62, 50),
     flora=Flora.BARE,
     mesa=0.0,
     snowline=0.3,
 )
 BADLANDS_SCENERY = Scenery(
-    mountain=(196, 160, 160),
-    mountain_shadow=(170, 130, 136),
+    mountain=(220, 110, 84),
+    mountain_shadow=(140, 58, 70),
     snow=(240, 214, 196),
-    hill_far=(218, 168, 140),
-    hill_mid=(200, 128, 96),
-    hill_near=(172, 98, 72),
-    foliage=(116, 150, 92),
+    hill_far=(214, 104, 72),
+    hill_mid=(180, 72, 52),
+    hill_near=(134, 48, 44),
+    foliage=(74, 72, 52),
     trunk=(120, 84, 60),
     flora=Flora.CACTI,
     mesa=0.85,
     snowline=0.0,
 )
 CANYON_SCENERY = Scenery(
-    mountain=(206, 178, 168),
-    mountain_shadow=(180, 148, 144),
+    mountain=(228, 134, 96),
+    mountain_shadow=(168, 84, 92),
     snow=(244, 226, 206),
-    hill_far=(226, 194, 160),
-    hill_mid=(212, 160, 112),
-    hill_near=(186, 128, 86),
-    foliage=(124, 156, 96),
+    hill_far=(232, 150, 104),
+    hill_mid=(216, 118, 74),
+    hill_near=(178, 86, 60),
+    foliage=(96, 120, 74),
     trunk=(126, 90, 64),
     flora=Flora.CACTI,
     mesa=1.0,
@@ -193,10 +193,10 @@ JUMPS_SCENERY = Scenery(
     mountain=(156, 170, 200),
     mountain_shadow=(130, 144, 180),
     snow=(244, 248, 252),
-    hill_far=(162, 190, 172),
-    hill_mid=(136, 168, 112),
-    hill_near=(110, 148, 80),
-    foliage=(92, 140, 70),
+    hill_far=(150, 188, 132),
+    hill_mid=(132, 180, 92),
+    hill_near=(116, 170, 70),
+    foliage=(84, 146, 62),
     trunk=(100, 76, 58),
     flora=Flora.BROADLEAF,
     mesa=0.0,
@@ -305,7 +305,9 @@ ICE: Color = (176, 222, 240)
 """An Ice Field's ice sheets."""
 MUD: Color = (84, 60, 40)
 """A Bog's mud."""
-CAVE_WALL: Color = (40, 37, 40)
+CAVE_MIST: Color = (84, 92, 128)
+"""Damp air over the cave floor."""
+CAVE_WALL: Color = (70, 66, 80)
 """The cave's far wall, seen between its floor and roof."""
 CAVE_ROCK: Color = (128, 118, 110)
 """The rock mass over a cave."""
@@ -358,6 +360,8 @@ GROUND_LINE: Color = GRASS
 PANEL: Color = (18, 24, 36)
 PANEL_RAISED: Color = (28, 36, 52)
 PANEL_EDGE: Color = (62, 76, 100)
+PANEL_GLINT: Color = (150, 190, 255)
+"""Light caught by the rims of panels and buttons."""
 TEXT: Color = (236, 240, 246)
 TEXT_DIM: Color = (142, 156, 178)
 TEXT_FAINT: Color = (94, 108, 132)
@@ -392,6 +396,7 @@ BATTERY_EDGE: Color = (20, 24, 30)
 BATTERY_CELL: Color = (96, 208, 132)
 CORE: Color = (244, 118, 56)
 CORE_DARK: Color = (190, 78, 34)
+HELMET_TRIM: Color = (250, 242, 228)
 VISOR: Color = (34, 52, 74)
 VISOR_SHINE: Color = (150, 212, 244)
 WHEEL: Color = (36, 38, 44)
@@ -533,6 +538,7 @@ class Fonts:
     large: pygame.font.Font
     title: pygame.font.Font
     huge: pygame.font.Font
+    poster: pygame.font.Font
 
     @classmethod
     def load(cls) -> Fonts:
@@ -544,4 +550,5 @@ class Fonts:
             large=_font(_SEMIBOLD, 20),
             title=_font(_DISPLAY, 26),
             huge=_font(_DISPLAY, 48),
+            poster=_font(_DISPLAY, 68),
         )

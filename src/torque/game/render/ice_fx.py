@@ -16,12 +16,17 @@ from torque.physics.terrain import FeatureKind, TerrainStream
 
 Point = tuple[float, float]
 
-_THICK_M = 0.14
+_THICK_M = 0.2
+_SHINE_M = 0.75
+"""How deep reflections show in the ice."""
 _CRACK_CELL_M = 1.6
 
 
-def draw_ice(canvas: Canvas, camera: Camera, terrain: TerrainStream) -> None:
-    """Every ice sheet in view, laid over the ground's surface."""
+def draw_ice(
+    canvas: Canvas, camera: Camera, terrain: TerrainStream, *, shine: bool = False
+) -> None:
+    """Every ice sheet in view, laid over the ground's surface; or, with ``shine``, what the
+    ice reflects (drawn after the vehicle, so it mirrors it)."""
     x0, x1 = camera.visible_x_range(margin_m=1.0)
     gen = terrain.generator
     if x1 <= gen.config.start_pad_m:
@@ -34,7 +39,14 @@ def draw_ice(canvas: Canvas, camera: Camera, terrain: TerrainStream) -> None:
                 continue
             lo, hi = max(x0, sheet.start), min(x1, sheet.end)
             top = _surface(points, xs, lo, hi)
-            if len(top) >= 2:
+            if len(top) < 2:
+                continue
+            if shine:
+                line = [camera.world_to_screen(x, y) for x, y in top]
+                under = [camera.world_to_screen(x, y - _SHINE_M) for x, y in top]
+                fade = camera.scale(_SHINE_M * 0.55)
+                canvas.mirror(line, under, alpha=205, fade=fade, ripple=0.6, time=0.0)
+            else:
                 _draw_sheet(canvas, camera, top)
 
 

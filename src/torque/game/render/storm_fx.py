@@ -10,9 +10,12 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import dataclass
+from functools import lru_cache
 
+import numpy as np
 import pygame
 
+from torque.game.render import textures
 from torque.game.render.camera import Camera
 from torque.game.render.canvas import Canvas
 from torque.game.ui import theme
@@ -24,9 +27,7 @@ BOLT_S = 0.35
 FLASH_S = 0.22
 POP_S = 0.45
 
-_BODY = (74, 80, 98)
-_TOP = (112, 118, 138)
-_BELLY = (50, 54, 68)
+_CLOUD = (160, 166, 194)
 _SPARK = (214, 230, 255)
 _BOLT = (246, 250, 255)
 _HALO = (150, 186, 255)
@@ -67,6 +68,47 @@ def _puffs(cloud: StormCloud) -> list[tuple[float, float, float]]:
         r = (1.0 - 0.45 * t * t) * w * rng.uniform(0.32, 0.42)
         out.append((t * w * 0.85, r * rng.uniform(0.9, 1.5), r))
     return out
+
+
+_SPRITE = (512, 288)
+_SPRITE_REACH = 1.42
+"""Half the sprite's width, in half-widths of the cloud."""
+
+
+@lru_cache(maxsize=12)
+def _cloud_sprite(seed: int) -> pygame.Surface:
+    """A thunderhead in greys: billowing and lit on top, dark and flat below."""
+    w, h = _SPRITE
+    noise = textures.sky_noise().astype(float) / 255.0
+    ys, xs = np.mgrid[0:h, 0:w]
+    ox, oy = seed * 131 % 512, seed * 71 % 512
+
+    def billows(scale: float, dx: float = 0.0, dy: float = 0.0) -> np.ndarray:
+        u = (((xs + dx) * scale).astype(int) + ox) % 512
+        v = (((ys + dy) * scale).astype(int) + oy) % 512
+        found: np.ndarray = noise[v, u, 1]
+        return found
+
+    def inside(dx: float = 0.0, dy: float = 0.0) -> np.ndarray:
+        x = ((xs + dx) / w * 2 - 1) * 1.12
+        up = 1.0 - (ys + dy) / h
+        dome = 0.62 * np.sqrt(np.clip(1.0 - x * x, 0.0, 1.0))
+        lumps = (billows(1.0, dx, dy) - 0.5) * 0.42 + (billows(2.0, dx, dy) - 0.5) * 0.14
+        top = 0.2 + dome + lumps * np.clip(1.25 - np.abs(x), 0.0, 1.0) - up
+        flat = (up - 0.17 + (billows(1.0, dx, 0) - 0.5) * 0.09) * 1.6
+        body: np.ndarray = np.minimum(np.minimum(top, flat), (1.0 - np.abs(x)) * 1.5)
+        return body
+
+    d = inside()
+    toward_sun = np.clip(inside(9.0, -14.0), 0.0, None)
+    light = np.exp(-toward_sun * 6.0) * 0.8 + 0.3 * np.clip(1.0 - ys / h - 0.25, 0.0, 1.0)
+    light += (billows(1.6) - 0.5) * 0.22
+    grey = np.clip(70 + 185 * light, 0, 255)
+    alpha = np.clip(d / 0.07, 0.0, 1.0) ** 1.2 * 250
+    image = pygame.Surface(_SPRITE, pygame.SRCALPHA)
+    pygame.surfarray.pixels3d(image)[:] = np.repeat(grey.T[:, :, None], 3, axis=2).astype(np.uint8)
+    pygame.surfarray.pixels_alpha(image)[:] = alpha.T.astype(np.uint8)
+    return image
 
 
 class StormFx:
@@ -138,14 +180,17 @@ class StormFx:
         charge = cloud.charge(t)
         scale = camera.scale(1.0)
         _draw_rain(canvas, camera, cloud, t)
-        for dx, dy, r in puffs:
-            canvas.circle(camera.world_to_screen(cx + dx, cloud.base + dy), r * scale, _BELLY)
-        for dx, dy, r in puffs:
-            center = camera.world_to_screen(cx + dx, cloud.base + dy + r * 0.18)
-            canvas.circle(center, r * 0.92 * scale, _BODY)
-        for dx, dy, r in puffs:
-            center = camera.world_to_screen(cx + dx - r * 0.12, cloud.base + dy + r * 0.42)
-            canvas.circle(center, r * 0.55 * scale, _TOP)
+        sprite = _cloud_sprite(round(cloud.x * 10) % 9973)
+        width = cloud.half_width * 2 * _SPRITE_REACH * scale
+        tall = width * _SPRITE[1] / _SPRITE[0]
+        at = camera.world_to_screen(cx, cloud.base)
+        canvas.image(
+            sprite,
+            (at[0], at[1] + tall * 0.17),
+            anchor="midbottom",
+            size=(width, tall),
+            tint=theme.lerp_color(_CLOUD, _SPARK, 0.25 * charge),
+        )
         if charge > 0.0:
             # flickers inside the cloud, quicker and brighter as it is about to strike
             beat = math.sin(self._flicker * (22.0 + 30.0 * charge) + cloud.x)
@@ -153,7 +198,8 @@ class StormFx:
                 dx, dy, r = puffs[round(cloud.x * 7 + self._flicker * 9) % len(puffs)]
                 center = camera.world_to_screen(cx + dx, cloud.base + dy)
                 alpha = round(min(255, 90 + 150 * charge * beat) / 8) * 8
-                canvas.glow(center, max(8, round(r * scale * 1.6 / 4) * 4), _SPARK, alpha)
+                with canvas.unlit():
+                    canvas.glow(center, max(8, round(r * scale * 2.0 / 4) * 4), _SPARK, alpha)
 
     def draw_bolts(self, canvas: Canvas, camera: Camera) -> None:
         for bolt in self.bolts:
